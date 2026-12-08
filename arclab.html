@@ -1,0 +1,2254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>ARC//LAB — MMA·MIG Welding Simulator</title>
+<meta name="description" content="Real-time 3D welding physics simulator. MMA & MIG processes, thermal simulation, HAZ oxidation, burn-through, NDT inspection and NAKS grading.">
+<style>
+/* ============================================================
+   ARC//LAB — industrial palette & chrome
+   ============================================================ */
+:root{
+  --bg:#07090d; --surface:#10151d; --surface2:#161d28; --surface3:#1d2634;
+  --line:#263041; --line2:#33405a;
+  --text:#e9eef6; --dim:#94a1b6; --faint:#5d6b82;
+  --arc:#5fd4ff; --arc2:#2f9dff; --molten:#ff7a1c; --amber:#ffb020;
+  --adf:#6fe8a4; --danger:#ff4d4d; --good:#3ddc84; --violet:#a06bff;
+  --steel:#8b96a5;
+  --mono:ui-monospace,"SF Mono","Cascadia Mono",Consolas,Menlo,monospace;
+  --sans:"Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:var(--sans);
+  -webkit-font-smoothing:antialiased;overscroll-behavior:none}
+::selection{background:#2f9dff55;color:#fff}
+button{font-family:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--arc);outline-offset:2px;border-radius:4px}
+
+/* scrollbars in the artifact's own language */
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:#0b0f15;border-left:1px solid #1a2230}
+::-webkit-scrollbar-thumb{background:linear-gradient(180deg,#33405a,#263041);border:2px solid #0b0f15;border-radius:6px}
+::-webkit-scrollbar-thumb:hover{background:linear-gradient(180deg,#5fd4ff,#2f9dff)}
+*{scrollbar-width:thin;scrollbar-color:#33405a #0b0f15}
+
+/* ---------- canvas ---------- */
+#wrap{position:fixed;inset:0;z-index:0}
+#gl{display:block;width:100%;height:100%;cursor:crosshair;touch-action:none}
+#gl.orbiting{cursor:grabbing}
+
+/* ---------- header ---------- */
+#hdr{position:fixed;top:0;left:0;right:0;height:56px;z-index:40;display:flex;align-items:center;gap:14px;
+  padding:0 16px;background:linear-gradient(180deg,#141b26f2,#0d1219f2);
+  border-bottom:1px solid var(--line);backdrop-filter:blur(8px);animation:hdrIn .6s cubic-bezier(.2,.9,.25,1) both}
+#hdr::after{content:"";position:absolute;left:0;right:0;bottom:-4px;height:4px;
+  background:repeating-linear-gradient(-45deg,var(--amber) 0 10px,#10131a 10px 20px);opacity:.85}
+@keyframes hdrIn{from{transform:translateY(-100%)}to{transform:none}}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.brand svg{width:30px;height:30px;flex:none;filter:drop-shadow(0 0 6px #5fd4ff88)}
+.brand .bt{line-height:1.05}
+.brand .bt b{font-size:17px;font-weight:800;letter-spacing:.14em}
+.brand .bt b i{font-style:normal;color:var(--arc)}
+.brand .bt span{display:block;font-size:9.5px;letter-spacing:.28em;color:var(--dim);font-weight:600}
+.hbadges{display:flex;gap:8px;margin-left:6px}
+.hbadge{font-family:var(--mono);font-size:11px;padding:4px 10px;border:1px solid var(--line2);border-radius:4px;
+  background:#0c1119;color:var(--dim);letter-spacing:.06em;white-space:nowrap}
+.hbadge b{color:var(--arc);font-weight:600}
+.hbadge.state{display:flex;align-items:center;gap:7px}
+.led{width:8px;height:8px;border-radius:50%;background:#5d6b82;flex:none;transition:background .2s,box-shadow .2s}
+.led.ready{background:var(--steel)}
+.led.arc{background:var(--arc);box-shadow:0 0 10px var(--arc);animation:pulse .35s infinite alternate}
+.led.stuck{background:var(--danger);box-shadow:0 0 12px var(--danger);animation:pulse .12s infinite alternate}
+.led.stub{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+.led.inspect{background:var(--violet);box-shadow:0 0 8px var(--violet)}
+@keyframes pulse{from{opacity:1}to{opacity:.45}}
+.hspace{flex:1}
+.hbtn{display:flex;align-items:center;gap:7px;height:34px;padding:0 12px;border-radius:6px;border:1px solid var(--line2);
+  background:linear-gradient(180deg,#1c2532,#131a25);color:var(--text);font-size:11px;font-weight:700;letter-spacing:.1em;
+  transition:border-color .15s,box-shadow .15s,transform .1s}
+.hbtn:hover{border-color:var(--arc);box-shadow:0 0 12px #5fd4ff33}
+.hbtn:active{transform:translateY(1px)}
+.hbtn svg{width:16px;height:16px}
+.hbtn.snd-on{color:var(--adf);border-color:#2c5a44}
+.hbtn.snd-off{color:var(--faint)}
+.hbtn .off{display:none}
+.hbtn.snd-off .on{display:none}
+.hbtn.snd-off .off{display:block}
+
+/* ---------- right control panel ---------- */
+.panel{position:fixed;top:70px;right:12px;bottom:12px;width:308px;z-index:30;display:flex;flex-direction:column;
+  background:linear-gradient(168deg,#151c28f5,#0d1219f7);border:1px solid var(--line);border-radius:10px;
+  box-shadow:0 18px 50px #00000090,inset 0 1px 0 #ffffff10;overflow:hidden;
+  animation:panelIn .7s .15s cubic-bezier(.2,.9,.25,1) both}
+@keyframes panelIn{from{transform:translateX(120%);opacity:0}to{transform:none;opacity:1}}
+.panel::before,.panel::after{content:"";position:absolute;width:7px;height:7px;border-radius:50%;z-index:2;
+  background:radial-gradient(circle at 35% 30%,#7d8ba1,#2a3342 70%);box-shadow:inset 0 -1px 1px #000}
+.panel::before{top:8px;left:8px}
+.panel::after{top:8px;right:8px}
+.phead{padding:13px 16px 11px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#1b2432,#141b26)}
+.phead h2{font-size:12px;font-weight:800;letter-spacing:.26em;color:var(--text);display:flex;align-items:center;gap:8px}
+.phead h2 svg{width:14px;height:14px;color:var(--molten)}
+.phead small{display:block;margin-top:3px;font-size:10px;color:var(--faint);letter-spacing:.08em;font-family:var(--mono)}
+.pbody{flex:1;overflow-y:auto;overflow-x:hidden;padding:12px 14px 14px}
+.sect{margin-bottom:14px;border:1px solid #1e2735;border-radius:8px;background:#0e141d;overflow:hidden}
+.sect>h3{font-size:9.5px;font-weight:800;letter-spacing:.24em;color:var(--dim);padding:8px 11px;
+  background:linear-gradient(90deg,#18202e,#10161f);border-bottom:1px solid #1e2735;display:flex;align-items:center;gap:7px}
+.sect>h3 svg{width:12px;height:12px;color:var(--arc)}
+.sect .inner{padding:11px}
+.row{margin-bottom:12px}
+.row:last-child{margin-bottom:2px}
+.row label{display:flex;justify-content:space-between;align-items:baseline;font-size:10.5px;font-weight:700;
+  letter-spacing:.1em;color:var(--dim);margin-bottom:6px}
+.row label output{font-family:var(--mono);font-size:12px;color:var(--text);font-weight:600}
+.row label output em{font-style:normal;color:var(--faint);font-size:10px}
+
+/* segmented controls */
+.seg{display:flex;gap:5px}
+.seg button{flex:1;padding:8px 4px;font-size:11px;font-weight:800;letter-spacing:.08em;color:var(--dim);
+  background:linear-gradient(180deg,#1a2230,#121924);border:1px solid #273245;border-radius:6px;
+  transition:all .15s;font-family:var(--mono)}
+.seg button:hover{color:var(--text);border-color:var(--line2)}
+.seg button.act{color:#0a0e14;background:linear-gradient(180deg,var(--arc),#2f9dff);border-color:var(--arc);
+  box-shadow:0 0 14px #5fd4ff44;text-shadow:none}
+.seg.proc button.act{background:linear-gradient(180deg,var(--molten),#e05a00);border-color:var(--molten);box-shadow:0 0 14px #ff7a1c44;color:#140a02}
+
+/* sliders */
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:22px;background:transparent;display:block}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:var(--trk,#1a2230);
+  border:1px solid #273245;box-shadow:inset 0 1px 3px #000}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:-7px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#dfe6ef,#8b96a5 45%,#4a5568 100%);
+  border:1px solid #0c1016;box-shadow:0 2px 5px #000c,0 0 0 2px #ffffff14;cursor:grab}
+input[type=range]:active::-webkit-slider-thumb{cursor:grabbing;box-shadow:0 2px 5px #000c,0 0 10px var(--acc,#5fd4ff)}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:var(--trk,#1a2230);border:1px solid #273245}
+input[type=range]::-moz-range-thumb{width:17px;height:17px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#dfe6ef,#8b96a5 45%,#4a5568 100%);border:1px solid #0c1016;cursor:grab}
+.sl-amps{--acc:var(--molten)} .sl-arc{--acc:var(--arc)} .sl-wire{--acc:var(--adf)} .sl-glare{--acc:var(--amber)}
+.sl-spark{--acc:var(--molten)} .sl-vol{--acc:var(--violet)}
+.recwrap{position:relative;height:8px;margin-top:3px;border-radius:4px;background:#0b0f15;border:1px solid #1c2432;overflow:hidden}
+#recBand{position:absolute;top:0;bottom:0;background:linear-gradient(90deg,#3ddc8433,#3ddc8466,#3ddc8433);
+  border-left:1px solid var(--good);border-right:1px solid var(--good)}
+.recline{display:flex;justify-content:space-between;align-items:center;margin-top:5px;font-family:var(--mono);font-size:9.5px;color:var(--faint)}
+#matchLED{padding:2px 8px;border-radius:3px;font-weight:700;letter-spacing:.1em;font-size:9px}
+#matchLED.ok{background:#123524;color:var(--good);border:1px solid #1f5c3c}
+#matchLED.low{background:#3a2a10;color:var(--amber);border:1px solid #6b4c17}
+#matchLED.high{background:#3d1518;color:var(--danger);border:1px solid #6e2429}
+
+/* toggle switch */
+.tgl{display:flex;justify-content:space-between;align-items:center;padding:7px 0}
+.tgl span{font-size:10.5px;font-weight:700;letter-spacing:.1em;color:var(--dim)}
+.switch{position:relative;width:38px;height:20px;flex:none}
+.switch input{position:absolute;opacity:0;width:100%;height:100%;cursor:pointer;z-index:2;margin:0}
+.switch i{position:absolute;inset:0;border-radius:11px;background:#1a2230;border:1px solid #273245;transition:all .18s}
+.switch i::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#cfd6e0,#78849a 60%,#3c4658);transition:all .18s;box-shadow:0 1px 3px #000}
+.switch input:checked+i{background:#123524;border-color:#1f5c3c;box-shadow:0 0 8px #3ddc8433}
+.switch input:checked+i::after{left:20px;background:radial-gradient(circle at 35% 30%,#c8ffe2,var(--good) 60%,#1c7a4a)}
+
+select{width:100%;padding:7px 9px;font-family:var(--mono);font-size:11.5px;color:var(--text);
+  background:linear-gradient(180deg,#1a2230,#121924);border:1px solid #273245;border-radius:6px}
+select:hover{border-color:var(--line2)}
+
+/* buttons */
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:10px;border-radius:7px;
+  font-size:11px;font-weight:800;letter-spacing:.14em;border:1px solid #273245;color:var(--text);
+  background:linear-gradient(180deg,#1c2532,#131a25);transition:all .15s;margin-bottom:8px}
+.btn svg{width:14px;height:14px;flex:none}
+.btn:hover{border-color:var(--arc);box-shadow:0 0 12px #5fd4ff2b}
+.btn:active{transform:translateY(1px)}
+.btn:disabled{opacity:.38;cursor:not-allowed;box-shadow:none}
+.btn.primary{background:linear-gradient(180deg,#2fb9e8,#1877c2);border-color:#5fd4ff;color:#04121c;
+  box-shadow:0 4px 16px #2f9dff3d;text-shadow:0 1px 0 #ffffff30}
+.btn.primary:hover{box-shadow:0 4px 22px #5fd4ff66;filter:brightness(1.08)}
+.btn.warn{border-color:#6b4c17;color:var(--amber)}
+.btn.warn:hover{border-color:var(--amber);box-shadow:0 0 12px #ffb02033}
+.btn.pulse{animation:btnPulse .8s infinite alternate}
+@keyframes btnPulse{from{box-shadow:0 0 4px #ffb02044}to{box-shadow:0 0 18px #ffb020aa;border-color:var(--amber)}}
+.btn2{display:flex;gap:8px}
+.btn2 .btn{flex:1}
+
+/* event log */
+#eventLog{list-style:none;font-family:var(--mono);font-size:9.8px;line-height:1.75;color:var(--dim);
+  max-height:118px;overflow-y:auto;padding-right:4px}
+#eventLog li{display:flex;gap:7px;align-items:baseline;border-bottom:1px dashed #1a2230;padding:2px 0;animation:logIn .3s both}
+@keyframes logIn{from{opacity:0;transform:translateX(8px)}to{opacity:1;transform:none}}
+#eventLog li i{font-style:normal;color:var(--faint);flex:none}
+#eventLog li::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--steel);flex:none;transform:translateY(-1px)}
+#eventLog li.warn::before{background:var(--amber)} #eventLog li.bad::before{background:var(--danger)}
+#eventLog li.good::before{background:var(--good)} #eventLog li.info::before{background:var(--arc)}
+
+/* ---------- HUD (bottom-left telemetry) ---------- */
+#hud{position:fixed;left:12px;bottom:12px;z-index:20;width:302px;pointer-events:none;
+  animation:hudIn .7s .3s cubic-bezier(.2,.9,.25,1) both}
+@keyframes hudIn{from{transform:translateY(30px);opacity:0}to{transform:none;opacity:1}}
+.hudcard{background:linear-gradient(168deg,#131a26ee,#0b1017f2);border:1px solid var(--line);border-radius:10px;
+  padding:12px 14px;box-shadow:0 14px 40px #00000080,inset 0 1px 0 #ffffff0d;backdrop-filter:blur(6px)}
+.hudtop{display:flex;justify-content:space-between;align-items:center;margin-bottom:9px}
+#hudState{font-family:var(--mono);font-size:10px;font-weight:800;letter-spacing:.2em;padding:4px 10px;border-radius:4px;
+  background:#1a2230;color:var(--steel);border:1px solid #273245;transition:all .2s}
+#hudState.arc{background:#0e2c3d;color:var(--arc);border-color:#1e5c7a;box-shadow:0 0 12px #5fd4ff44}
+#hudState.stuck{background:#3d1010;color:var(--danger);border-color:#7a2222;box-shadow:0 0 12px #ff4d4d55;animation:pulse .15s infinite alternate}
+#hudState.stub{background:#3a2a10;color:var(--amber);border-color:#6b4c17}
+#hudState.inspect{background:#241539;color:var(--violet);border-color:#4a2d75}
+#hudTime{font-family:var(--mono);font-size:10px;color:var(--faint)}
+.hudgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;margin-bottom:9px}
+.metric .mrow{display:flex;justify-content:space-between;align-items:baseline}
+.metric .mlab{font-size:8.5px;font-weight:800;letter-spacing:.18em;color:var(--faint)}
+.metric .mval{font-family:var(--mono);font-size:16px;font-weight:700;color:var(--text);line-height:1.1}
+.metric .mval small{font-size:9px;color:var(--faint);font-weight:400}
+.mbar{height:5px;margin-top:4px;border-radius:3px;background:#0b0f15;border:1px solid #1c2432;overflow:hidden;position:relative}
+.mbar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;transition:width .12s linear}
+#hudSpeedBar{background:linear-gradient(90deg,#2f9dff,#3ddc84,#3ddc84,#ff4d4d)}
+#hudTempBar{background:linear-gradient(90deg,#6e1600,#ff5a00,#ffc23d,#fff6e0)}
+#hudLenBar{background:linear-gradient(90deg,#8b96a5,#cfd6e0)}
+#hudCovBar{background:linear-gradient(90deg,#1877c2,#5fd4ff)}
+#hudSpeedWin{font-family:var(--mono);font-size:8.5px;color:var(--faint);margin-top:3px;letter-spacing:.04em}
+.speed-good{color:var(--good)!important}.speed-slow{color:var(--arc)!important}.speed-fast{color:var(--danger)!important}
+#heatStrip{display:block;width:100%;height:34px;border:1px solid #1c2432;border-radius:5px;background:#0b0f15}
+.striplab{display:flex;justify-content:space-between;font-size:8px;font-weight:800;letter-spacing:.16em;color:var(--faint);margin:7px 0 4px}
+.hudfoot{display:flex;justify-content:space-between;margin-top:8px;font-family:var(--mono);font-size:9px;color:var(--faint)}
+.hudfoot b{color:var(--dim);font-weight:600}
+
+/* control hint chip */
+#ctrlHint{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);z-index:15;pointer-events:none;
+  font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.05em;padding:7px 14px;border-radius:20px;
+  background:#0d1219d9;border:1px solid var(--line);white-space:nowrap;animation:hudIn .7s .5s both}
+#ctrlHint b{color:var(--arc);font-weight:600}
+#ctrlHint .touch{display:none}
+
+/* ---------- toasts ---------- */
+#toastWrap{position:fixed;top:70px;left:50%;transform:translateX(-50%);z-index:60;display:flex;flex-direction:column;
+  gap:8px;align-items:center;pointer-events:none;width:min(480px,92vw)}
+.toast{display:flex;align-items:center;gap:9px;padding:9px 16px;border-radius:8px;font-size:12px;font-weight:600;
+  background:#10151df2;border:1px solid var(--line2);box-shadow:0 10px 30px #000000a0;letter-spacing:.02em;
+  animation:toastIn .3s cubic-bezier(.2,.9,.3,1.2) both;max-width:100%}
+.toast.out{animation:toastOut .3s both}
+@keyframes toastIn{from{transform:translateY(-16px) scale(.92);opacity:0}to{transform:none;opacity:1}}
+@keyframes toastOut{to{transform:translateY(-10px);opacity:0}}
+.toast::before{content:"";width:7px;height:7px;border-radius:50%;flex:none;background:var(--arc);box-shadow:0 0 8px var(--arc)}
+.toast.warn::before{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+.toast.bad::before{background:var(--danger);box-shadow:0 0 8px var(--danger)}
+.toast.good::before{background:var(--good);box-shadow:0 0 8px var(--good)}
+
+/* ---------- inspection ---------- */
+#inspectPanel{display:none}
+#inspectPanel.show{display:flex;animation:panelIn .5s cubic-bezier(.2,.9,.25,1) both}
+.gradeblock{display:flex;align-items:center;gap:14px;padding:14px 12px;border:1px solid #1e2735;border-radius:8px;
+  background:radial-gradient(120% 140% at 20% 0%,#18202e,#0d1219);margin-bottom:12px}
+#gradeRing{width:86px;height:86px;border-radius:50%;flex:none;display:grid;place-items:center;position:relative;
+  background:conic-gradient(#3ddc84 0%,#1a2230 0)}
+#gradeRing::before{content:"";position:absolute;inset:7px;border-radius:50%;background:#0d1219;border:1px solid #1e2735}
+#gradeScore{position:relative;font-family:var(--mono);font-size:24px;font-weight:800}
+#gradeScore small{font-size:10px;color:var(--faint);font-weight:400}
+.gradeinfo{min-width:0}
+#gradeName{font-size:13.5px;font-weight:800;letter-spacing:.04em;line-height:1.25}
+#gradeSub{font-size:10px;color:var(--dim);margin-top:4px;line-height:1.45;font-family:var(--mono)}
+.mrow2{margin-bottom:9px}
+.mrow2 .lab{display:flex;justify-content:space-between;font-size:10px;font-weight:700;letter-spacing:.1em;color:var(--dim);margin-bottom:4px}
+.mrow2 .lab b{font-family:var(--mono);color:var(--text)}
+.mtrack{height:6px;border-radius:3px;background:#0b0f15;border:1px solid #1c2432;overflow:hidden}
+.mtrack i{display:block;height:100%;width:0;border-radius:3px;background:linear-gradient(90deg,#1877c2,#5fd4ff);transition:width .9s cubic-bezier(.2,.8,.2,1)}
+.mtrack i.good{background:linear-gradient(90deg,#1c7a4a,#3ddc84)}
+.mtrack i.warn{background:linear-gradient(90deg,#b06e10,#ffb020)}
+.mtrack i.bad{background:linear-gradient(90deg,#a02020,#ff4d4d)}
+#defectList{font-family:var(--mono);font-size:9.5px;color:var(--dim);line-height:1.8;max-height:110px;overflow-y:auto}
+#defectList b{color:var(--text)}
+#legend{position:fixed;top:70px;left:12px;z-index:25;display:none;gap:7px;flex-wrap:wrap;max-width:min(430px,60vw)}
+#legend.show{display:flex}
+.chip{display:flex;align-items:center;gap:7px;padding:6px 12px;border-radius:6px;font-family:var(--mono);font-size:10.5px;
+  font-weight:700;letter-spacing:.06em;background:#0d1219e8;border:1px solid var(--line2);color:var(--text);
+  cursor:pointer;transition:all .15s;pointer-events:auto}
+.chip:hover{transform:translateY(-1px);border-color:var(--arc)}
+.chip i{width:9px;height:9px;border-radius:2px;flex:none}
+.chip small{color:var(--faint);font-weight:400}
+
+/* ---------- help overlay ---------- */
+#helpOverlay{position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:#04060ac9;
+  backdrop-filter:blur(4px);opacity:1;transition:opacity .3s}
+#helpOverlay.hide{opacity:0;pointer-events:none}
+.helpcard{width:min(600px,93vw);max-height:88vh;overflow-y:auto;background:linear-gradient(168deg,#151c28,#0c1118);
+  border:1px solid var(--line2);border-radius:14px;box-shadow:0 30px 90px #000,inset 0 1px 0 #ffffff12;
+  padding:26px 28px;animation:cardIn .5s cubic-bezier(.2,.9,.3,1.15) both}
+@keyframes cardIn{from{transform:translateY(26px) scale(.96);opacity:0}to{transform:none;opacity:1}}
+.helpcard h1{font-size:20px;font-weight:800;letter-spacing:.12em;display:flex;align-items:center;gap:11px}
+.helpcard h1 svg{width:26px;height:26px;color:var(--molten);filter:drop-shadow(0 0 8px #ff7a1c88)}
+.helpcard h1 i{font-style:normal;color:var(--arc)}
+.helpcard .sub{font-family:var(--mono);font-size:10.5px;color:var(--dim);letter-spacing:.14em;margin:5px 0 18px}
+.hgrid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:16px}
+.hcell{border:1px solid #1e2735;border-radius:8px;padding:11px 12px;background:#0e141d}
+.hcell b{display:flex;align-items:center;gap:7px;font-size:11px;letter-spacing:.1em;color:var(--arc);margin-bottom:5px}
+.hcell b svg{width:13px;height:13px}
+.hcell p{font-size:11px;color:var(--dim);line-height:1.55}
+.hcell p b{display:inline;color:var(--text);font-size:11px;margin:0}
+.keys{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:18px}
+.key{font-family:var(--mono);font-size:10px;color:var(--dim);padding:4px 9px;border:1px solid #273245;border-radius:5px;background:#0e141d}
+.key b{color:var(--amber);font-weight:700}
+.tips{border-left:3px solid var(--molten);padding:9px 13px;background:#160f08;border-radius:0 7px 7px 0;margin-bottom:20px}
+.tips p{font-size:11px;color:#d8b28a;line-height:1.65}
+.tips p b{color:var(--amber)}
+#helpStart{width:100%;padding:13px;font-size:12.5px}
+
+/* ---------- loading / error ---------- */
+#loadOverlay{position:fixed;inset:0;z-index:90;background:radial-gradient(100% 100% at 50% 30%,#0d1420,#04060a);
+  display:grid;place-items:center;transition:opacity .6s}
+#loadOverlay.done{opacity:0;pointer-events:none}
+.loadbox{text-align:center}
+.loadbox svg{width:110px;height:110px}
+.sparkAnim{transform-origin:55px 62px;animation:sparkPop .5s infinite alternate}
+@keyframes sparkPop{from{opacity:.5;transform:scale(.75)}to{opacity:1;transform:scale(1.15)}}
+.loadbox h1{font-size:22px;font-weight:800;letter-spacing:.3em;margin:12px 0 4px}
+.loadbox h1 i{font-style:normal;color:var(--arc)}
+#loadStatus{font-family:var(--mono);font-size:10.5px;color:var(--dim);letter-spacing:.14em}
+.loadbar{width:210px;height:3px;margin:16px auto 0;border-radius:2px;background:#1a2230;overflow:hidden}
+.loadbar i{display:block;height:100%;width:40%;border-radius:2px;background:linear-gradient(90deg,var(--arc),var(--molten));animation:loadSlide 1.1s infinite}
+@keyframes loadSlide{from{transform:translateX(-110%)}to{transform:translateX(280%)}}
+#errOverlay{position:fixed;inset:0;z-index:95;display:none;place-items:center;background:#04060aee}
+#errOverlay.show{display:grid}
+.errcard{width:min(460px,90vw);border:1px solid #6e2429;border-radius:12px;background:#160d10;padding:24px;text-align:center}
+.errcard h2{color:var(--danger);font-size:15px;letter-spacing:.14em;margin-bottom:10px}
+#errMsg{font-family:var(--mono);font-size:11px;color:var(--dim);line-height:1.6;margin-bottom:16px;word-break:break-word}
+
+/* ---------- responsive ---------- */
+@media (max-width:900px){
+  .hbadges{display:none}
+  .panel{top:auto;left:8px;right:8px;bottom:8px;width:auto;max-height:44vh}
+  #hud{left:8px;top:64px;bottom:auto;width:236px}
+  .hudcard{padding:9px 11px}
+  .hudgrid{gap:6px 10px;margin-bottom:6px}
+  .metric .mval{font-size:13px}
+  #heatStrip{height:24px}
+  .hudfoot{display:none}
+  #ctrlHint{bottom:calc(44vh + 16px);font-size:9px;padding:5px 10px}
+  #ctrlHint .mouse{display:none}
+  #ctrlHint .touch{display:inline}
+  #legend{top:auto;bottom:calc(44vh + 44px);left:8px}
+  .hgrid{grid-template-columns:1fr}
+  #toastWrap{top:62px}
+}
+@media (prefers-reduced-motion:reduce){
+  *{animation-duration:.01s!important;transition-duration:.01s!important}
+}
+</style>
+</head>
+<body>
+
+<div id="wrap"><canvas id="gl"></canvas></div>
+
+<!-- ================= HEADER ================= -->
+<header id="hdr">
+  <div class="brand">
+    <svg viewBox="0 0 32 32" fill="none"><path d="M18 3 7 18h6l-2 11L25 13h-7l3-10z" fill="#5fd4ff" stroke="#bfeaff" stroke-width="1" stroke-linejoin="round"/></svg>
+    <div class="bt"><b>ARC<i>//</i>LAB</b><span>MMA · MIG WELD SIMULATOR</span></div>
+  </div>
+  <div class="hbadges">
+    <div class="hbadge" id="hProcess">PROC <b>MMA</b></div>
+    <div class="hbadge" id="hAmps">CURRENT <b>120 A</b></div>
+    <div class="hbadge state"><span class="led ready" id="hLed"></span><span id="hStateTxt">READY</span></div>
+  </div>
+  <div class="hspace"></div>
+  <button class="hbtn snd-on" id="soundBtn" aria-label="Toggle sound" aria-pressed="true">
+    <svg class="on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9.5 9.5 0 0 1 0 13"/></svg>
+    <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor" stroke="none"/><path d="m16 9 6 6M22 9l-6 6"/></svg>
+    <span id="sndLabel">SOUND</span>
+  </button>
+  <button class="hbtn" id="helpBtn" aria-label="Help">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.2"/><path d="M9.2 9a2.9 2.9 0 0 1 5.6 1c0 1.8-2.8 2.2-2.8 4"/><circle cx="12" cy="17.6" r=".6" fill="currentColor"/></svg>
+    <span>GUIDE</span>
+  </button>
+</header>
+
+<!-- ================= MACHINE PANEL ================= -->
+<aside class="panel" id="machinePanel">
+  <div class="phead">
+    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9v6M11 9v6M15 9v6M19 9v6" opacity=".6"/></svg>WELDING MACHINE</h2>
+    <small>ARCLAB 220 · INVERTER DC+ · LIVE PARAMETERS</small>
+  </div>
+  <div class="pbody">
+
+    <div class="sect"><h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg>POWER SOURCE</h3><div class="inner">
+      <div class="row"><label>PROCESS</label>
+        <div class="seg proc" id="procSeg">
+          <button data-proc="MMA" class="act">MMA · STICK</button>
+          <button data-proc="MIG">MIG · WIRE</button>
+        </div>
+      </div>
+      <div class="row sl-amps"><label for="ampsRange">AMPERAGE <output id="ampsVal">120 <em>A</em></output></label>
+        <input type="range" id="ampsRange" min="60" max="220" step="1" value="120">
+        <div class="recwrap"><div id="recBand"></div></div>
+        <div class="recline"><span id="recLabel">Ø3.2 rec. 90–140 A</span><span id="matchLED" class="ok">MATCHED</span></div>
+      </div>
+      <div class="row"><label id="diaLabel">ELECTRODE DIAMETER</label>
+        <div class="seg" id="diaSeg">
+          <button data-i="0"><span id="diaL0">2.5</span> mm</button>
+          <button data-i="1" class="act"><span id="diaL1">3.2</span> mm</button>
+          <button data-i="2"><span id="diaL2">4.0</span> mm</button>
+        </div>
+      </div>
+      <div class="row sl-arc"><label for="arcRange"><span id="arcLabel">ARC LENGTH</span> <output id="arcVal">3.0 <em>mm</em></output></label>
+        <input type="range" id="arcRange" min="1" max="8" step="0.1" value="3">
+      </div>
+      <div class="row sl-wire" id="wireRow" style="display:none"><label for="wireRange">WIRE FEED SPEED <output id="wireVal">7.0 <em>m/min</em></output></label>
+        <input type="range" id="wireRange" min="3" max="12" step="0.1" value="7">
+      </div>
+      <div class="row" id="rodRow">
+        <button class="btn warn" id="newRodBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20 18 6M18 6l-3-1 4-2-1 4-1-1"/><path d="m4 20 1-4"/></svg>NEW ELECTRODE <span style="color:var(--faint);font-weight:400">[E]</span></button>
+      </div>
+    </div></div>
+
+    <div class="sect"><h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/></svg>OPTICS & ATMOSPHERE</h3><div class="inner">
+      <div class="row"><label for="shadeSel">HELMET FILTER (ADF)</label>
+        <select id="shadeSel"><option value="9">DIN 9 — light</option><option value="11" selected>DIN 11 — standard</option><option value="13">DIN 13 — dark</option></select>
+      </div>
+      <div class="row sl-glare"><label for="glareRange">ARC GLARE / BLOOM <output id="glareVal">1.00</output></label>
+        <input type="range" id="glareRange" min="0" max="2" step="0.05" value="1">
+      </div>
+      <div class="row sl-spark"><label for="sparkRange">SPATTER DENSITY <output id="sparkVal">100%</output></label>
+        <input type="range" id="sparkRange" min="0" max="2" step="0.05" value="1">
+      </div>
+      <div class="row sl-vol"><label for="volRange">MASTER VOLUME <output id="volVal">80%</output></label>
+        <input type="range" id="volRange" min="0" max="1" step="0.01" value="0.8">
+      </div>
+      <div class="tgl"><span>WELDING SMOKE</span><span class="switch"><input type="checkbox" id="smokeTgl" checked><i></i></span></div>
+      <div class="tgl"><span>SEAM GUIDE LINE</span><span class="switch"><input type="checkbox" id="guideTgl" checked><i></i></span></div>
+      <div class="row" style="margin-top:8px"><label for="qualitySel">RENDER QUALITY</label>
+        <select id="qualitySel"><option value="high" selected>High — full shadows & FX</option><option value="low">Performance</option></select>
+      </div>
+    </div></div>
+
+    <div class="sect"><h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 12l2 2 4-5"/><circle cx="12" cy="12" r="9.2"/></svg>QUALITY CONTROL</h3><div class="inner">
+      <button class="btn primary" id="inspectBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>INSPECT SEAM · NDT <span style="font-weight:400;opacity:.7">[I]</span></button>
+      <div class="btn2">
+        <button class="btn" id="resetBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12a9 9 0 1 0 2.6-6.3"/><path d="M3 4v5h5"/></svg>NEW COUPON</button>
+        <button class="btn" id="randomBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.2" fill="currentColor"/></svg>RANDOM</button>
+      </div>
+      <div class="btn2">
+        <button class="btn" id="exportBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v3h16v-3"/></svg>REPORT</button>
+        <button class="btn" id="snapBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h3l2-3h6l2 3h3v11H4V8z"/><circle cx="12" cy="13" r="3.4"/></svg>SNAPSHOT</button>
+      </div>
+    </div></div>
+
+    <div class="sect"><h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>SHIFT LOG</h3><div class="inner">
+      <ul id="eventLog"></ul>
+    </div></div>
+
+  </div>
+</aside>
+
+<!-- ================= INSPECTION PANEL ================= -->
+<aside class="panel" id="inspectPanel">
+  <div class="phead">
+    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>NDT INSPECTION · VT-100</h2>
+    <small>VISUAL OVERLAY ACTIVE · HELMET FILTER OFF</small>
+  </div>
+  <div class="pbody">
+    <div class="gradeblock">
+      <div id="gradeRing"><div id="gradeScore">0<small>/100</small></div></div>
+      <div class="gradeinfo"><div id="gradeName">—</div><div id="gradeSub">—</div></div>
+    </div>
+    <div class="sect"><h3>CERTIFICATION METRICS</h3><div class="inner" id="metricList"></div></div>
+    <div class="sect"><h3>DEFECT REGISTER</h3><div class="inner"><div id="defectList"></div></div></div>
+    <button class="btn primary" id="returnBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg>RETURN TO WELDING</button>
+    <button class="btn" id="exportBtn2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v3h16v-3"/></svg>EXPORT FULL REPORT (.TXT)</button>
+  </div>
+</aside>
+
+<div id="legend">
+  <button class="chip" data-cls="good"><i style="background:#35e07a"></i>GOOD FUSION <small id="legGood">0</small></button>
+  <button class="chip" data-cls="warn"><i style="background:#ffc233"></i>UNDERCUT / COLD LAP <small id="legWarn">0</small></button>
+  <button class="chip" data-cls="bad"><i style="background:#ff4040"></i>BURN-THROUGH / POROSITY <small id="legBad">0</small></button>
+  <button class="chip" data-cls="none"><i style="background:#3d4a5c"></i>MISSING WELD <small id="legNone">0</small></button>
+</div>
+
+<!-- ================= HUD ================= -->
+<div id="hud"><div class="hudcard">
+  <div class="hudtop"><span id="hudState">READY</span><span id="hudTime">ARC 00:00</span></div>
+  <div class="hudgrid">
+    <div class="metric"><div class="mrow"><span class="mlab">TRAVEL</span><span class="mval" id="hudSpeed">0.0<small> mm/s</small></span></div>
+      <div class="mbar"><i id="hudSpeedBar" style="width:0%"></i></div><div id="hudSpeedWin">target 3.3–10.4 mm/s</div></div>
+    <div class="metric"><div class="mrow"><span class="mlab">POOL TEMP</span><span class="mval" id="hudTemp">20<small> °C</small></span></div>
+      <div class="mbar"><i id="hudTempBar" style="width:0%"></i></div></div>
+    <div class="metric" id="hudLenRow"><div class="mrow"><span class="mlab">ELECTRODE</span><span class="mval" id="hudLen">350<small> mm</small></span></div>
+      <div class="mbar"><i id="hudLenBar" style="width:100%"></i></div></div>
+    <div class="metric"><div class="mrow"><span class="mlab">COVERAGE</span><span class="mval" id="hudCov">0<small> %</small></span></div>
+      <div class="mbar"><i id="hudCovBar" style="width:0%"></i></div></div>
+  </div>
+  <div class="striplab"><span>SEAM THERMAL MAP</span><span>0 ─── 300 mm</span></div>
+  <canvas id="heatStrip" width="272" height="34"></canvas>
+  <div class="hudfoot"><span>X <b id="hudPos">—</b></span><span>RODS <b id="hudRods">1</b></span><span>STRIKES <b id="hudStrikes">0</b></span><span><b id="hudFps">60</b> FPS</span></div>
+</div></div>
+
+<div id="ctrlHint">
+  <span class="mouse"><b>LMB drag</b> — weld &nbsp;·&nbsp; <b>RMB</b> — orbit &nbsp;·&nbsp; <b>wheel</b> — zoom</span>
+  <span class="touch"><b>1 finger</b> — weld &nbsp;·&nbsp; <b>2 fingers</b> — orbit / zoom</span>
+</div>
+
+<div id="toastWrap" role="status" aria-live="polite"></div>
+
+<!-- ================= HELP ================= -->
+<div id="helpOverlay">
+  <div class="helpcard">
+    <h1><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg>ARC<i>//</i>LAB — WELD PROCEDURE BRIEF</h1>
+    <div class="sub">COUPON: 2 × S355 PLATE 300×115×10 mm · 60° V-GROOVE · BUTT JOINT · DOWNHAND (PA)</div>
+    <div class="hgrid">
+      <div class="hcell"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg>STRIKE THE ARC</b>
+        <p>Hold <b>left mouse</b> on the seam and <b>drag steadily</b>. The auto-darkening helmet drops the moment the arc lights. Release to stop.</p></div>
+      <div class="hcell"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>TRAVEL SPEED</b>
+        <p>Keep the needle in the <b>green window</b>. Too fast → cold-lap droplets. Too slow → the pool grows, sags… and <b>burns through</b>.</p></div>
+      <div class="hcell"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 17h16M6 13h12M9 9h6"/></svg>MATCH THE MACHINE</b>
+        <p>Amps must suit the electrode Ø (green band). Under-powered rods <b>stick</b> — release and re-strike. Long arc → spatter &amp; porosity.</p></div>
+      <div class="hcell"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>GET CERTIFIED</b>
+        <p>Cover all 300 mm, then hit <b>INSPECT SEAM</b>. NDT overlay grades you from <b>Failed</b> to <b>6th Grade NAKS</b>. Weave slightly to widen the bead.</p></div>
+    </div>
+    <div class="keys">
+      <span class="key"><b>E</b> new electrode</span><span class="key"><b>I</b> inspect</span><span class="key"><b>M</b> mute</span>
+      <span class="key"><b>R</b> reset camera</span><span class="key"><b>H</b> this guide</span><span class="key"><b>ESC</b> close</span>
+    </div>
+    <div class="tips"><p><b>FOREMAN'S TIP —</b> start with Ø3.2 mm at ~120 A, arc 3 mm, travel ≈ 6 mm/s. Watch the molten pool: white &amp; swelling means back off. MMA rods burn down — swap the stub before it dies.</p></div>
+    <button class="btn primary" id="helpStart">GOT IT — STRIKE AN ARC</button>
+  </div>
+</div>
+
+<!-- ================= LOADING / ERROR ================= -->
+<div id="loadOverlay"><div class="loadbox">
+  <svg viewBox="0 0 110 110" fill="none">
+    <rect x="10" y="70" width="90" height="10" rx="2" fill="#2a3342"/>
+    <rect x="10" y="66" width="42" height="6" fill="#4a5568"/><rect x="58" y="66" width="42" height="6" fill="#4a5568"/>
+    <line x1="72" y1="18" x2="56" y2="62" stroke="#c8cbc4" stroke-width="5" stroke-linecap="round"/>
+    <g class="sparkAnim"><circle cx="55" cy="62" r="7" fill="#fff"/><circle cx="55" cy="62" r="13" fill="#5fd4ff" opacity=".45"/>
+      <path d="M55 40v-8M55 84v6M35 62h-9M75 62h9M40 47l-6-6M70 47l6-6" stroke="#ffb020" stroke-width="2.5" stroke-linecap="round"/></g>
+  </svg>
+  <h1>ARC<i>//</i>LAB</h1>
+  <div id="loadStatus">INITIALIZING POWER SOURCE…</div>
+  <div class="loadbar"><i></i></div>
+</div></div>
+
+<div id="errOverlay"><div class="errcard">
+  <h2>⚠ ARC FAILURE</h2><div id="errMsg">Renderer could not start.</div>
+  <button class="btn primary" onclick="location.reload()">RELOAD SIMULATOR</button>
+</div></div>
+
+<noscript><div style="position:fixed;inset:0;z-index:99;background:#07090d;color:#e9eef6;display:grid;place-items:center;font-family:sans-serif">JavaScript is required for the welding simulator.</div></noscript>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+/* ================================================================
+   0. CONSTANTS / STATE
+   ================================================================ */
+const $ = id => document.getElementById(id);
+const clamp = (v,a,b)=>v<a?a:v>b?b:v;
+const lerp = (a,b,t)=>a+(b-a)*t;
+const rand = (a=1,b)=>b===undefined?Math.random()*a:a+Math.random()*(b-a);
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const L=0.30, SEG=72, SEGLEN=L/SEG, PLATE_W=0.115, PLATE_T=0.010;
+const GAP=0.0024, ROOT_FACE=0.0022, BEVEL_RUN=(PLATE_T-ROOT_FACE)*Math.tan(Math.PI/6);
+const GROOVE_EDGE=GAP/2+BEVEL_RUN, TABLE_Y=0.78, PLATE_TOP=TABLE_Y+PLATE_T;
+const WELD_ZONE=0.0115, ROD_FULL=350, ROD_STUB=25, BEAD_CAP=3600;
+
+const DIA={MMA:[2.5,3.2,4.0],MIG:[0.8,1.0,1.2]};
+const REC={MMA:[[60,100],[90,140],[130,180]],MIG:[[60,110],[90,160],[120,200]]};
+
+const S={process:'MMA',amps:120,diaIdx:1,arcLen:3,wireFeed:7,shade:11,glare:1,sparkMul:1,
+  smoke:true,guide:true,quality:'high',vol:0.8,muted:false};
+const diaMM=()=>DIA[S.process][S.diaIdx];
+const rec=()=>REC[S.process][S.diaIdx];
+const vIdeal=()=>2.0+S.amps*0.033;
+
+// simulation state
+const sim={
+  mode:'ready',            // ready | arcing | stuck | stub | inspect
+  pressed:false, hover:false,
+  pos:new THREE.Vector3(-L/2-0.02,PLATE_TOP,0),
+  target:new THREE.Vector3(-L/2-0.02,PLATE_TOP,0),
+  prev:new THREE.Vector3(), vel:new THREE.Vector3(),
+  speed:0, weave:0, zSlow:0,
+  rodLen:ROD_FULL, rodsUsed:1,
+  stickT:0, strikeT:0, flashT:0, distAcc:0,
+  arcVis:0, adf:0, rodGlow:0,
+  arcTime:0, overheatTime:0, strikes:0, deposits:0,
+  speeds:[], idleT:0, sparkAcc:0, smokeAcc:0,
+  inspectPose:null, lastStrikeToast:-9, lastFailToast:-9
+};
+const segs=[];
+function initSegs(){segs.length=0;for(let i=0;i<SEG;i++)segs.push({
+  T:20,peak:20,burnTimer:0,burned:false,welded:false,quality:null,deposits:0,height:0});}
+initSegs();
+const heightsMelt=new Float32Array(SEG);
+
+/* ================================================================
+   1. PROCEDURAL AUDIO — crackle / buzz / 50 Hz stick hum
+   ================================================================ */
+const Sound={
+  ctx:null,ok:false,nextDip:0,
+  unlock(){ if(this.ctx||this.failed)return;
+    try{
+      const C=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
+      this.ctx=C;
+      this.master=C.createGain(); this.master.gain.value=S.muted?0:S.vol;
+      const comp=C.createDynamicsCompressor(); comp.threshold.value=-18; comp.ratio.value=5; comp.attack.value=.004; comp.release.value=.18;
+      this.master.connect(comp); comp.connect(C.destination);
+      // noise buffer
+      const nb=C.createBuffer(1,C.sampleRate*2,C.sampleRate), d=nb.getChannelData(0);
+      for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+      this.noiseBuf=nb;
+      // room tone
+      const room=C.createBufferSource(); room.buffer=nb; room.loop=true;
+      const rlp=C.createBiquadFilter(); rlp.type='lowpass'; rlp.frequency.value=170;
+      const rg=C.createGain(); rg.gain.value=.015;
+      room.connect(rlp); rlp.connect(rg); rg.connect(this.master); room.start();
+      // arc chain: noise -> bandpass -> shaper -> arcGain -> dipGain
+      const an=C.createBufferSource(); an.buffer=nb; an.loop=true;
+      this.arcBP=C.createBiquadFilter(); this.arcBP.type='bandpass'; this.arcBP.frequency.value=1700; this.arcBP.Q.value=.9;
+      const sh=C.createWaveShaper(); const cur=new Float32Array(256);
+      for(let i=0;i<256;i++){const x=i/128-1;cur[i]=Math.tanh(x*2.4);} sh.curve=cur;
+      this.arcGain=C.createGain(); this.arcGain.gain.value=0;
+      this.dipGain=C.createGain(); this.dipGain.gain.value=1;
+      an.connect(this.arcBP); this.arcBP.connect(sh); sh.connect(this.arcGain);
+      this.arcGain.connect(this.dipGain); this.dipGain.connect(this.master); an.start();
+      // mains buzz
+      this.buzz=C.createOscillator(); this.buzz.type='sawtooth'; this.buzz.frequency.value=100;
+      const blp=C.createBiquadFilter(); blp.type='lowpass'; blp.frequency.value=750;
+      this.buzzGain=C.createGain(); this.buzzGain.gain.value=0;
+      this.buzz.connect(blp); blp.connect(this.buzzGain); this.buzzGain.connect(this.master); this.buzz.start();
+      // 50 Hz transformer hum (stuck)
+      this.humGain=C.createGain(); this.humGain.gain.value=0;
+      const hlp=C.createBiquadFilter(); hlp.type='lowpass'; hlp.frequency.value=320;
+      hlp.connect(this.humGain); this.humGain.connect(this.master);
+      [[50,.62],[100,.24],[150,.09]].forEach(([f,g])=>{
+        const o=C.createOscillator();o.type='sine';o.frequency.value=f;
+        const og=C.createGain();og.gain.value=g;o.connect(og);og.connect(hlp);o.start();});
+      const trem=C.createOscillator();trem.frequency.value=7.3;
+      const tg=C.createGain();tg.gain.value=.09;trem.connect(tg);tg.connect(this.humGain.gain);trem.start();
+      this.ok=true;
+    }catch(e){this.failed=true;}
+  },
+  resume(){ if(this.ctx&&this.ctx.state==='suspended')this.ctx.resume(); },
+  setVol(){ if(this.ok)this.master.gain.setTargetAtTime(S.muted?0:S.vol,this.ctx.currentTime,.03); },
+  burst(dur,freq,type,gain,q=1.4){ if(!this.ok)return; const C=this.ctx,t=C.currentTime;
+    const s=C.createBufferSource();s.buffer=this.noiseBuf;s.loop=true;
+    const f=C.createBiquadFilter();f.type=type;f.frequency.value=freq;f.Q.value=q;
+    const g=C.createGain();g.gain.setValueAtTime(gain,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);
+    s.connect(f);f.connect(g);g.connect(this.master);s.start(t,rand(1.5));s.stop(t+dur+.03);
+    s.onended=()=>{s.disconnect();f.disconnect();g.disconnect();};},
+  ping(f0,f1,dur,gain,type='triangle'){ if(!this.ok)return; const C=this.ctx,t=C.currentTime;
+    const o=C.createOscillator();o.type=type;o.frequency.setValueAtTime(f0,t);
+    o.frequency.exponentialRampToValueAtTime(f1,t+dur);
+    const g=C.createGain();g.gain.setValueAtTime(gain,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);
+    o.connect(g);g.connect(this.master);o.start(t);o.stop(t+dur+.03);
+    o.onended=()=>{o.disconnect();g.disconnect();};},
+  ignition(){this.burst(.1,3000,'bandpass',.5,2);this.ping(2400,700,.06,.14,'square');},
+  sputter(){this.burst(.14,2200,'bandpass',.35,2);this.burst(.08,900,'bandpass',.25);},
+  clank(){this.ping(760,190,.13,.3);this.burst(.05,4200,'highpass',.18);},
+  burn(){this.ping(72,38,.42,.65,'sine');this.burst(.3,420,'lowpass',.55);this.burst(.12,2600,'bandpass',.3);},
+  pop(){this.burst(.045,3400,'bandpass',.16,3);},
+  tick(){this.ping(1300,900,.03,.06,'square');},
+  stick(on){ if(!this.ok)return; const t=this.ctx.currentTime;
+    this.humGain.gain.setTargetAtTime(on?.55:0,t,on?.04:.1);
+    if(on){this.arcGain.gain.setTargetAtTime(0,t,.02);this.buzzGain.gain.setTargetAtTime(0,t,.02);}},
+  update(dt,on,unstable){ if(!this.ok)return; const C=this.ctx,t=C.currentTime;
+    if(on){
+      const flick=.72+Math.random()*.55+(unstable?rand(-.35,.5):0);
+      const base=(.11+S.amps*.0011+(S.process==='MIG'?.05:0))*Math.max(.15,flick);
+      this.arcGain.gain.setTargetAtTime(base,t,.018);
+      this.arcBP.frequency.setTargetAtTime(850+S.amps*7+S.arcLen*140,t,.05);
+      this.buzz.frequency.setTargetAtTime(S.process==='MIG'?112+S.wireFeed*2.4:100+S.arcLen*2.5,t,.06);
+      this.buzzGain.gain.setTargetAtTime(.045+S.amps*.0002,t,.05);
+      const rate=S.process==='MIG'?9:17+S.amps*.11;
+      if(Math.random()<dt*rate)this.burst(.015+rand(.045),2300+rand(2600),'bandpass',.1+rand(.16),2.5);
+      if(S.process==='MIG'){this.nextDip-=dt;
+        if(this.nextDip<=0){this.nextDip=.03+rand(.07);
+          this.dipGain.gain.setValueAtTime(1,t);this.dipGain.gain.linearRampToValueAtTime(.4,t+.008);
+          this.dipGain.gain.linearRampToValueAtTime(1,t+.03);}}
+    }else{
+      this.arcGain.gain.setTargetAtTime(0,t,.045);
+      this.buzzGain.gain.setTargetAtTime(0,t,.05);
+    }
+  }
+};
+document.addEventListener('pointerdown',()=>{Sound.unlock();Sound.resume();},{capture:true});
+document.addEventListener('keydown',()=>{Sound.unlock();Sound.resume();},{capture:true});
+
+/* ================================================================
+   2. RENDERER / SCENE / CAMERA
+   ================================================================ */
+let renderer,scene,camera,controls,composer,bloomPass,adfPass,keyLight;
+const canvas=$('gl');
+const CAM_HOME={pos:new THREE.Vector3(.34,1.07,.52),tgt:new THREE.Vector3(0,.80,0)};
+
+function fatal(msg){ $('errMsg').textContent=msg; $('errOverlay').classList.add('show'); $('loadOverlay').classList.add('done'); }
+window.__arclabReady=false;
+setTimeout(()=>{ if(!window.__arclabReady)fatal('Modules did not load (network/CDN blocked). Check connection and reload.'); },15000);
+
+try{
+  renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
+}catch(e){ fatal('WebGL2 is not available on this device/browser: '+e.message); throw e; }
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=.92;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate=false;
+const PR=()=>S.quality==='high'?Math.min(devicePixelRatio,2):1;
+renderer.setPixelRatio(PR());
+renderer.setSize(innerWidth,innerHeight);
+
+scene=new THREE.Scene();
+scene.background=new THREE.Color(0x07090d);
+scene.fog=new THREE.FogExp2(0x07090d,.22);
+
+camera=new THREE.PerspectiveCamera(46,innerWidth/innerHeight,.02,40);
+camera.position.set(.95,1.55,1.25);
+
+controls=new OrbitControls(camera,canvas);
+controls.target.copy(CAM_HOME.tgt);
+controls.enableDamping=true; controls.dampingFactor=.08;
+controls.rotateSpeed=.85; controls.zoomSpeed=.95;
+controls.minDistance=.15; controls.maxDistance=2.6;
+controls.maxPolarAngle=1.46; controls.enablePan=false;
+controls.zoomToCursor=true;
+controls.mouseButtons={LEFT:-1,MIDDLE:THREE.MOUSE.DOLLY,RIGHT:THREE.MOUSE.ROTATE};
+controls.touches={ONE:-1,TWO:THREE.TOUCH.DOLLY_ROTATE};
+controls.autoRotateSpeed=.5;
+
+// procedural studio environment for PBR reflections
+{ const pm=new THREE.PMREMGenerator(renderer);
+  scene.environment=pm.fromScene(new RoomEnvironment(renderer),.04).texture; pm.dispose(); }
+
+/* ---------------- lights ---------------- */
+keyLight=new THREE.SpotLight(0xfff0da,10,7,.62,.5,2);
+keyLight.position.set(.28,2.05,.18);
+keyLight.target.position.set(0,TABLE_Y,0);
+keyLight.castShadow=true;
+keyLight.shadow.mapSize.set(2048,2048);
+keyLight.shadow.camera.near=.4; keyLight.shadow.camera.far=5;
+keyLight.shadow.bias=-.00025; keyLight.shadow.normalBias=.015;
+scene.add(keyLight,keyLight.target);
+const fill=new THREE.DirectionalLight(0x8fb4ff,.35); fill.position.set(-1.6,1.1,.9); scene.add(fill);
+const rim=new THREE.DirectionalLight(0xff9a4d,.9); rim.position.set(-.6,.9,-1.7); scene.add(rim);
+const arcLight=new THREE.PointLight(0xcfe4ff,0,3,2); scene.add(arcLight);
+const stuckLight=new THREE.PointLight(0xff3800,0,.5,2); scene.add(stuckLight);
+
+/* ================================================================
+   3. PROCEDURAL TEXTURES (zero external assets)
+   ================================================================ */
+function makeCanvas(w,h,fn){const c=document.createElement('canvas');c.width=w;c.height=h;fn(c.getContext('2d'),w,h);
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;
+  t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());return t;}
+
+const steelTex=makeCanvas(512,512,(g,w,h)=>{
+  g.fillStyle='#9aa1a9';g.fillRect(0,0,w,h);
+  for(let i=0;i<420;i++){g.strokeStyle=`rgba(${140+rand(70)|0},${145+rand(70)|0},${152+rand(70)|0},${rand(.04,.12)})`;
+    g.lineWidth=rand(.5,2);const y=rand(h);g.beginPath();g.moveTo(0,y);g.lineTo(w,y+rand(-4,4));g.stroke();}
+  for(let i=0;i<900;i++){g.fillStyle=`rgba(${rand(40,120)|0},${rand(40,120)|0},${rand(45,125)|0},${rand(.05,.2)})`;
+    g.fillRect(rand(w),rand(h),rand(1,2.4),rand(1,2.4));}
+  for(let i=0;i<9;i++){g.fillStyle=`rgba(48,52,60,${rand(.05,.1)})`;g.beginPath();
+    g.ellipse(rand(w),rand(h),rand(24,80),rand(14,44),rand(6.3),0,6.3);g.fill();}
+});
+steelTex.wrapS=steelTex.wrapT=THREE.RepeatWrapping;
+
+const tableTex=makeCanvas(1024,1024,(g,w,h)=>{
+  g.fillStyle='#363d47';g.fillRect(0,0,w,h);
+  for(let i=0;i<500;i++){g.fillStyle=`rgba(${rand(30,90)|0},${rand(34,95)|0},${rand(40,104)|0},${rand(.04,.12)})`;
+    g.fillRect(rand(w),rand(h),rand(2,26),rand(1,3));}
+  const step=128;
+  g.strokeStyle='#262c35';g.lineWidth=4;
+  for(let x=step/2;x<w;x+=step){g.beginPath();g.moveTo(x,0);g.lineTo(x,h);g.stroke();}
+  for(let y=step/2;y<h;y+=step){g.beginPath();g.moveTo(0,y);g.lineTo(w,y);g.stroke();}
+  for(let x=step/2;x<w;x+=step)for(let y=step/2;y<h;y+=step){
+    g.fillStyle='#12151b';g.beginPath();g.arc(x,y,17,0,6.3);g.fill();
+    g.strokeStyle='#525c6a';g.lineWidth=3;g.beginPath();g.arc(x,y,17,Math.PI*.7,Math.PI*1.6);g.stroke();}
+});
+tableTex.wrapS=tableTex.wrapT=THREE.RepeatWrapping; tableTex.repeat.set(2,1.3);
+
+const floorTex=makeCanvas(512,512,(g,w,h)=>{
+  g.fillStyle='#22252b';g.fillRect(0,0,w,h);
+  for(let i=0;i<2600;i++){const v=rand(20,58)|0;g.fillStyle=`rgba(${v},${v+2},${v+6},${rand(.06,.22)})`;
+    g.fillRect(rand(w),rand(h),rand(1,4),rand(1,4));}
+  g.strokeStyle='rgba(12,13,16,.7)';g.lineWidth=3;
+  g.beginPath();g.moveTo(0,h*.5);g.lineTo(w,h*.5);g.moveTo(w*.5,0);g.lineTo(w*.5,h);g.stroke();
+  for(let i=0;i<6;i++){g.strokeStyle=`rgba(14,15,19,${rand(.2,.45)})`;g.lineWidth=rand(.6,1.4);
+    g.beginPath();let x=rand(w),y=rand(h);g.moveTo(x,y);
+    for(let k=0;k<5;k++){x+=rand(-60,60);y+=rand(-60,60);g.lineTo(x,y);}g.stroke();}
+});
+floorTex.wrapS=floorTex.wrapT=THREE.RepeatWrapping; floorTex.repeat.set(5,5);
+
+const fluxTex=makeCanvas(128,256,(g,w,h)=>{
+  g.fillStyle='#c6c9c1';g.fillRect(0,0,w,h);
+  for(let i=0;i<700;i++){g.fillStyle=`rgba(${rand(70,150)|0},${rand(70,150)|0},${rand(65,140)|0},${rand(.1,.35)})`;
+    g.fillRect(rand(w),rand(h),rand(1,2.5),rand(1,2.5));}
+  g.strokeStyle='rgba(120,124,116,.35)';g.lineWidth=1;
+  for(let y=0;y<h;y+=7){g.beginPath();g.moveTo(0,y);g.lineTo(w,y+3);g.stroke();}
+});
+fluxTex.wrapS=fluxTex.wrapT=THREE.RepeatWrapping;
+
+const glowTex=makeCanvas(128,128,(g)=>{
+  const r=g.createRadialGradient(64,64,0,64,64,64);
+  r.addColorStop(0,'rgba(255,255,255,1)');r.addColorStop(.25,'rgba(255,255,255,.55)');
+  r.addColorStop(.6,'rgba(255,255,255,.12)');r.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=r;g.fillRect(0,0,128,128);
+});
+const flareTex=makeCanvas(256,256,(g)=>{
+  g.translate(128,128);
+  for(const a of [0,Math.PI/2,Math.PI/4,-Math.PI/4]){
+    g.save();g.rotate(a);const r=g.createLinearGradient(-128,0,128,0);
+    r.addColorStop(0,'rgba(255,255,255,0)');r.addColorStop(.5,'rgba(255,255,255,.8)');r.addColorStop(1,'rgba(255,255,255,0)');
+    g.fillStyle=r;g.fillRect(-128,-2.4,256,4.8);g.restore();}
+  const r=g.createRadialGradient(0,0,0,0,0,40);
+  r.addColorStop(0,'rgba(255,255,255,1)');r.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=r;g.beginPath();g.arc(0,0,40,0,6.3);g.fill();
+});
+const smokeTex=makeCanvas(64,64,(g)=>{
+  const r=g.createRadialGradient(32,32,4,32,32,30);
+  r.addColorStop(0,'rgba(255,255,255,.75)');r.addColorStop(.55,'rgba(255,255,255,.32)');r.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=r;g.fillRect(0,0,64,64);
+});
+const blobTex=makeCanvas(128,128,(g)=>{
+  const r=g.createRadialGradient(64,64,8,64,64,62);
+  r.addColorStop(0,'rgba(0,0,0,.62)');r.addColorStop(.7,'rgba(0,0,0,.3)');r.addColorStop(1,'rgba(0,0,0,0)');
+  g.fillStyle=r;g.fillRect(0,0,128,128);
+});
+function backdropTex(c1,c2){return makeCanvas(256,256,(g)=>{
+  const r=g.createLinearGradient(0,0,0,256);r.addColorStop(0,c1);r.addColorStop(1,c2);
+  g.fillStyle=r;g.fillRect(0,0,256,256);
+  g.fillStyle='rgba(0,0,0,.28)';
+  for(let x=0;x<256;x+=42)g.fillRect(x,0,7,256);
+});}
+
+/* machine screen (live) */
+const screenCv=document.createElement('canvas');screenCv.width=256;screenCv.height=128;
+const screenTex=new THREE.CanvasTexture(screenCv);screenTex.colorSpace=THREE.SRGBColorSpace;
+function drawScreen(){
+  const g=screenCv.getContext('2d');
+  g.fillStyle='#070d12';g.fillRect(0,0,256,128);
+  g.strokeStyle='#1d2b38';g.lineWidth=4;g.strokeRect(4,4,248,120);
+  const r=rec(),low=S.amps<r[0]-12,high=S.amps>r[1]*1.15;
+  g.fillStyle=low?'#ffb020':high?'#ff4d4d':'#3ddc84';
+  g.beginPath();g.arc(226,26,7,0,6.3);g.fill();
+  g.font='700 52px Consolas,monospace';g.fillStyle='#5fd4ff';
+  g.fillText(String(S.amps).padStart(3,' '),18,66);
+  g.font='700 24px Consolas,monospace';g.fillStyle='#2f7ea8';g.fillText('A',140,66);
+  g.font='700 17px Consolas,monospace';g.fillStyle='#94a1b6';
+  g.fillText(`${S.process}  Ø${diaMM().toFixed(1)}`,18,100);
+  g.fillStyle='#3a4a5c';for(let x=170;x<244;x+=9)g.fillRect(x,86,4,22);
+  screenTex.needsUpdate=true;
+}
+
+/* ================================================================
+   4. THERMAL DATA TEXTURES + PLATE SHADER INJECTION (HAZ / glow)
+   ================================================================ */
+const heatData=new Uint8Array(SEG*4), tintData=new Uint8Array(SEG*4);
+const heatTex=new THREE.DataTexture(heatData,SEG,1,THREE.RGBAFormat,THREE.UnsignedByteType);
+const tintTex=new THREE.DataTexture(tintData,SEG,1,THREE.RGBAFormat,THREE.UnsignedByteType);
+for(const t of [heatTex,tintTex]){t.minFilter=t.magFilter=THREE.LinearFilter;t.needsUpdate=true;}
+
+const GLSL_COMMON=`
+vec3 oxidePalette(float t){
+  vec3 c=mix(vec3(.83,.68,.32),vec3(.55,.32,.62),smoothstep(.18,.45,t));
+  c=mix(c,vec3(.24,.42,.72),smoothstep(.45,.72,t));
+  c=mix(c,vec3(.13,.17,.28),smoothstep(.72,1.,t));
+  return c;}
+vec3 blackbodyGL(float T){
+  vec3 c=vec3(.55,.03,0.)*smoothstep(480.,760.,T);
+  c=mix(c,vec3(1.25,.30,.03),smoothstep(760.,1080.,T));
+  c=mix(c,vec3(1.9,.95,.30),smoothstep(1080.,1450.,T));
+  c=mix(c,vec3(2.8,2.4,1.9),smoothstep(1450.,2000.,T));
+  return c;}
+`;
+const thermalUniforms={
+  uHeatTex:{value:heatTex},uTintTex:{value:tintTex},
+  uSeamHalf:{value:L/2},uGrooveEdge:{value:GROOVE_EDGE},uHazWidth:{value:.016},
+  uPlateY:{value:TABLE_Y},uPlateT:{value:PLATE_T}
+};
+const steelMat=new THREE.MeshStandardMaterial({color:0xb9bec6,map:steelTex,metalness:.92,roughness:.6,envMapIntensity:.7});
+steelMat.onBeforeCompile=sh=>{
+  Object.assign(sh.uniforms,thermalUniforms);
+  sh.vertexShader='varying vec3 vWPos;\n'+sh.vertexShader.replace('#include <begin_vertex>',
+    `#include <begin_vertex>
+     vec4 wp4=vec4(transformed,1.0);
+     #ifdef USE_INSTANCING
+       wp4=instanceMatrix*wp4;
+     #endif
+     vWPos=(modelMatrix*wp4).xyz;`);
+  sh.fragmentShader='varying vec3 vWPos;\nuniform sampler2D uHeatTex;uniform sampler2D uTintTex;\nuniform float uSeamHalf,uGrooveEdge,uHazWidth,uPlateY,uPlateT;\n'+GLSL_COMMON+sh.fragmentShader
+    .replace('#include <color_fragment>',
+    `#include <color_fragment>
+     {
+       float u=clamp((vWPos.x+uSeamHalf)/(2.*uSeamHalf),0.,1.);
+       float xm=smoothstep(0.,.015,u)*smoothstep(1.,.985,u);
+       float d=abs(vWPos.z);
+       float ym=smoothstep(uPlateY+uPlateT*.30,uPlateY+uPlateT*.72,vWPos.y);
+       vec4 tint=texture2D(uTintTex,vec2(u,.5));
+       float fall=exp(-pow(max(d-uGrooveEdge,0.)/uHazWidth,1.55));
+       float t=tint.r*fall*xm*ym;
+       vec3 ox=oxidePalette(clamp(t*1.15,0.,1.));
+       float lum=dot(diffuseColor.rgb,vec3(.333));
+       diffuseColor.rgb=mix(diffuseColor.rgb,ox*(.30+.85*lum),smoothstep(.05,.30,t)*.85);
+       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.05,.045,.04),tint.g*fall*xm*ym*.9);
+     }`)
+    .replace('#include <emissivemap_fragment>',
+    `#include <emissivemap_fragment>
+     {
+       float u=clamp((vWPos.x+uSeamHalf)/(2.*uSeamHalf),0.,1.);
+       float xm=smoothstep(0.,.015,u)*smoothstep(1.,.985,u);
+       float d=abs(vWPos.z);
+       float ym=smoothstep(uPlateY+uPlateT*.25,uPlateY+uPlateT*.65,vWPos.y);
+       float temp=texture2D(uHeatTex,vec2(u,.5)).r*2600.;
+       float gf=exp(-pow(max(d-uGrooveEdge,0.)/(.006+temp*.0000045),1.4));
+       totalEmissiveRadiance+=blackbodyGL(temp)*gf*xm*ym;
+     }`);
+};
+
+/* ================================================================
+   5. WORKSHOP GEOMETRY
+   ================================================================ */
+const world=new THREE.Group(); scene.add(world);
+const M4=new THREE.Matrix4(),V3=new THREE.Vector3(),Q=new THREE.Quaternion(),SC=new THREE.Vector3();
+
+// floor
+{ const f=new THREE.Mesh(new THREE.CircleGeometry(7,48),
+    new THREE.MeshStandardMaterial({map:floorTex,color:0x9fa4ac,roughness:.95,metalness:.05}));
+  f.rotation.x=-Math.PI/2; f.receiveShadow=true; world.add(f); }
+
+// welding table
+const tableGroup=new THREE.Group(); world.add(tableGroup);
+{ const topMat=new THREE.MeshStandardMaterial({map:tableTex,color:0xa8adb5,metalness:.85,roughness:.55,envMapIntensity:.5});
+  const top=new THREE.Mesh(new THREE.BoxGeometry(1.1,.05,.7),topMat);
+  top.position.y=TABLE_Y-.025; top.castShadow=top.receiveShadow=true; tableGroup.add(top);
+  const legMat=new THREE.MeshStandardMaterial({color:0x39424e,metalness:.8,roughness:.5});
+  const legGeo=new THREE.BoxGeometry(.055,TABLE_Y-.05,.055);
+  for(const [x,z] of [[-.5,-.3],[.5,-.3],[-.5,.3],[.5,.3]]){
+    const leg=new THREE.Mesh(legGeo,legMat);leg.position.set(x,(TABLE_Y-.05)/2,z);leg.castShadow=true;tableGroup.add(leg);}
+  const braceGeo=new THREE.BoxGeometry(.95,.04,.04);
+  for(const z of [-.3,.3]){const b=new THREE.Mesh(braceGeo,legMat);b.position.set(0,.16,z);tableGroup.add(b);}
+  const brace2=new THREE.Mesh(new THREE.BoxGeometry(.04,.04,.56),legMat);
+  brace2.position.set(-.5,.16,0);tableGroup.add(brace2);
+  const ao=new THREE.Mesh(new THREE.PlaneGeometry(1.5,1.05),
+    new THREE.MeshBasicMaterial({map:blobTex,transparent:true,depthWrite:false}));
+  ao.rotation.x=-Math.PI/2;ao.position.y=.003;world.add(ao);
+}
+
+// beveled plates — segmented instanced prisms (burn-through capable)
+function plateGeo(mirror){
+  const m=mirror?-1:1, s=new THREE.Shape();
+  s.moveTo(0,0); s.lineTo(m*PLATE_W,0); s.lineTo(m*PLATE_W,PLATE_T);
+  s.lineTo(m*BEVEL_RUN,PLATE_T); s.lineTo(0,ROOT_FACE); s.closePath();
+  const g=new THREE.ExtrudeGeometry(s,{depth:SEGLEN,bevelEnabled:false});
+  g.rotateY(-Math.PI/2); g.translate(SEGLEN/2,0,0);
+  return g;
+}
+const plateA=new THREE.InstancedMesh(plateGeo(true),steelMat,SEG);
+const plateB=new THREE.InstancedMesh(plateGeo(false),steelMat,SEG);
+const plateBaseZ=[-GAP/2,GAP/2];
+const plateBurn=new Float32Array(SEG); // 0..1 melt-back amount
+function setPlateMatrices(){
+  for(let i=0;i<SEG;i++){
+    const x=-L/2+(i+.5)*SEGLEN, b=plateBurn[i];
+    for(const [mesh,dir] of [[plateA,-1],[plateB,1]]){
+      M4.compose(V3.set(x,TABLE_Y-b*.0012,dir*(GAP/2+b*.0022)),
+        Q.setFromEuler(new THREE.Euler(0,0,dir*b*.018)),SC.set(1,1-b*.09,1));
+      mesh.setMatrixAt(i,M4);
+    }
+  }
+  plateA.instanceMatrix.needsUpdate=plateB.instanceMatrix.needsUpdate=true;
+}
+plateA.castShadow=plateB.castShadow=true; plateA.receiveShadow=plateB.receiveShadow=true;
+plateA.instanceMatrix.setUsage(THREE.DynamicDrawUsage); plateB.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+setPlateMatrices(); world.add(plateA,plateB);
+
+// groove root cells — literally removed on burn-through
+const rootMesh=new THREE.InstancedMesh(new THREE.BoxGeometry(SEGLEN*.985,ROOT_FACE,GAP+.0006),
+  new THREE.MeshStandardMaterial({color:0x6d747e,metalness:.9,roughness:.5}),SEG);
+rootMesh.receiveShadow=true;
+rootMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+function setRootMatrices(){
+  for(let i=0;i<SEG;i++){
+    const gone=segs[i].burned;
+    M4.compose(V3.set(-L/2+(i+.5)*SEGLEN,TABLE_Y+ROOT_FACE/2,0),Q.identity(),SC.set(gone?0:1,gone?0:1,gone?0:1));
+    rootMesh.setMatrixAt(i,M4);
+  }
+  rootMesh.instanceMatrix.needsUpdate=true;
+}
+setRootMatrices(); world.add(rootMesh);
+
+// workpiece contact shadow
+{ const ao=new THREE.Mesh(new THREE.PlaneGeometry(.42,.32),
+    new THREE.MeshBasicMaterial({map:blobTex,transparent:true,depthWrite:false,opacity:.8}));
+  ao.rotation.x=-Math.PI/2;ao.position.y=TABLE_Y+.0012;world.add(ao); }
+
+// invisible raycast catch plane at plate top
+const hitPlane=new THREE.Mesh(new THREE.PlaneGeometry(.9,.6),new THREE.MeshBasicMaterial({visible:false}));
+hitPlane.rotation.x=-Math.PI/2; hitPlane.position.y=PLATE_TOP; world.add(hitPlane);
+
+// ground clamp + cable
+const copperMat=new THREE.MeshStandardMaterial({color:0xb0703a,metalness:.95,roughness:.35,envMapIntensity:1});
+const rubberMat=new THREE.MeshStandardMaterial({color:0x17181c,roughness:.9,metalness:.1});
+{ const clampG=new THREE.Group();
+  const jaw=new THREE.Mesh(new THREE.BoxGeometry(.05,.012,.026),copperMat);
+  const jaw2=jaw.clone(); jaw.position.y=.006; jaw2.position.y=-.006; jaw2.rotation.z=.06;
+  const pivot=new THREE.Mesh(new THREE.CylinderGeometry(.008,.008,.03,12),copperMat);
+  pivot.rotation.x=Math.PI/2; pivot.position.x=-.02;
+  const lever=new THREE.Mesh(new THREE.BoxGeometry(.055,.008,.02),
+    new THREE.MeshStandardMaterial({color:0xb03028,roughness:.55,metalness:.3}));
+  lever.position.set(-.045,.017,0); lever.rotation.z=-.28;
+  for(let k=0;k<4;k++){const coil=new THREE.Mesh(new THREE.TorusGeometry(.009,.0022,6,14),copperMat);
+    coil.rotation.y=Math.PI/2;coil.position.set(-.02+k*.003,0,0);clampG.add(coil);}
+  clampG.add(jaw,jaw2,pivot,lever);
+  clampG.position.set(-L/2+.028,PLATE_TOP+.004,-PLATE_W*.72);
+  clampG.rotation.y=.35; clampG.traverse(o=>{if(o.isMesh)o.castShadow=true;});
+  world.add(clampG);
+  const curve=new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-L/2+.005,PLATE_TOP,-PLATE_W*.72),
+    new THREE.Vector3(-.34,TABLE_Y+.02,-.3),
+    new THREE.Vector3(-.56,TABLE_Y-.06,-.34),
+    new THREE.Vector3(-.72,.34,-.28),
+    new THREE.Vector3(-.8,.42,-.12)]);
+  const cable=new THREE.Mesh(new THREE.TubeGeometry(curve,40,.006,7),rubberMat);
+  cable.castShadow=true; world.add(cable);
+}
+
+// power source cabinet with live screen
+{ const cab=new THREE.Group();
+  const body=new THREE.Mesh(new THREE.BoxGeometry(.3,.46,.4),
+    new THREE.MeshStandardMaterial({color:0x3c4652,metalness:.7,roughness:.45}));
+  body.position.y=.27; body.castShadow=true; cab.add(body);
+  const face=new THREE.Mesh(new THREE.PlaneGeometry(.2,.1),
+    new THREE.MeshBasicMaterial({map:screenTex}));
+  face.position.set(0,.36,.201); cab.add(face);
+  const knob=new THREE.Mesh(new THREE.CylinderGeometry(.024,.028,.02,20),
+    new THREE.MeshStandardMaterial({color:0x1c2129,roughness:.4,metalness:.6}));
+  knob.rotation.x=Math.PI/2; knob.position.set(.06,.2,.205); cab.add(knob);
+  const knob2=knob.clone(); knob2.position.x=-.06; cab.add(knob2);
+  const handle=new THREE.Mesh(new THREE.TorusGeometry(.06,.008,8,18,Math.PI),rubberMat);
+  handle.position.y=.505; cab.add(handle);
+  const wheelGeo=new THREE.CylinderGeometry(.035,.035,.025,14);
+  for(const [x,z] of [[-.11,-.14],[.11,-.14],[-.11,.14],[.11,.14]]){
+    const w=new THREE.Mesh(wheelGeo,rubberMat);w.rotation.z=Math.PI/2;w.position.set(x,.035,z);cab.add(w);}
+  cab.position.set(-.82,0,-.1); cab.rotation.y=.42; world.add(cab);
+}
+drawScreen();
+
+// shielding gas cylinder
+{ const gas=new THREE.Group();
+  const bottle=new THREE.Mesh(new THREE.CapsuleGeometry(.07,.42,6,18),
+    new THREE.MeshStandardMaterial({color:0x2e6b3f,metalness:.6,roughness:.42,envMapIntensity:.8}));
+  bottle.position.y=.34; bottle.castShadow=true; gas.add(bottle);
+  const valve=new THREE.Mesh(new THREE.CylinderGeometry(.014,.014,.07,10),copperMat);
+  valve.position.y=.66; gas.add(valve);
+  const reg=new THREE.Mesh(new THREE.BoxGeometry(.05,.04,.04),copperMat);
+  reg.position.set(.03,.65,0); gas.add(reg);
+  const gauge=new THREE.Mesh(new THREE.CylinderGeometry(.02,.02,.008,16),
+    new THREE.MeshStandardMaterial({color:0xe8e8e2,roughness:.3,metalness:.2}));
+  gauge.rotation.x=Math.PI/2; gauge.position.set(.03,.67,.03); gas.add(gauge);
+  gas.position.set(.72,0,-.3); world.add(gas);
+}
+
+// overhead shop lamp
+{ const lamp=new THREE.Group();
+  const shade=new THREE.Mesh(new THREE.ConeGeometry(.16,.13,24,1,true),
+    new THREE.MeshStandardMaterial({color:0x1f2a24,metalness:.6,roughness:.5,side:THREE.DoubleSide}));
+  const bulb=new THREE.Mesh(new THREE.SphereGeometry(.03,12,10),
+    new THREE.MeshStandardMaterial({color:0x000000,emissive:0xffd9a0,emissiveIntensity:3}));
+  bulb.position.y=-.045;
+  const cord=new THREE.Mesh(new THREE.CylinderGeometry(.003,.003,1.1,6),rubberMat);
+  cord.position.y=.6;
+  lamp.add(shade,bulb,cord); lamp.position.copy(keyLight.position); world.add(lamp);
+}
+
+// backdrop light panels (depth layers)
+{ const mk=(tex,w,h,x,y,z,ry)=>{const p=new THREE.Mesh(new THREE.PlaneGeometry(w,h),
+    new THREE.MeshBasicMaterial({map:tex,transparent:true,opacity:.9}));
+    p.position.set(x,y,z);p.rotation.y=ry;world.add(p);};
+  mk(backdropTex('#16324a','#07090d'),3.6,2,-1.3,1.15,-3.6,.1);
+  mk(backdropTex('#3a2410','#07090d'),2.4,1.7,2.4,.95,-2.6,-.55);
+}
+
+/* seam guide */
+const guideGroup=new THREE.Group(); world.add(guideGroup);
+{ const pts=[new THREE.Vector3(-L/2,PLATE_TOP+.0022,0),new THREE.Vector3(L/2,PLATE_TOP+.0022,0)];
+  const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),
+    new THREE.LineDashedMaterial({color:0x5fd4ff,dashSize:.008,gapSize:.006,transparent:true,opacity:.65}));
+  line.computeLineDistances(); guideGroup.add(line);
+  const tickGeo=new THREE.ConeGeometry(.004,.01,4);
+  const tickMat=new THREE.MeshBasicMaterial({color:0x5fd4ff,transparent:true,opacity:.55,toneMapped:false});
+  for(const x of [-L/2,L/2]){const t=new THREE.Mesh(tickGeo,tickMat);
+    t.position.set(x,PLATE_TOP+.012,0);t.rotation.x=Math.PI;guideGroup.add(t);}
+  for(const x of [-.08,0,.08]){const a=new THREE.Mesh(tickGeo,tickMat);
+    a.position.set(x,PLATE_TOP+.003,0);a.rotation.z=-Math.PI/2;a.scale.setScalar(.7);guideGroup.add(a);}
+}
+
+/* ================================================================
+   6. TORCH / ELECTRODE MODELS
+   ================================================================ */
+const torchRoot=new THREE.Group(); scene.add(torchRoot);
+const UP=new THREE.Vector3(0,1,0);
+
+// MMA stinger
+const mmaGroup=new THREE.Group(); torchRoot.add(mmaGroup);
+const rodMesh=new THREE.Mesh(new THREE.CylinderGeometry(1,1,1,10),
+  new THREE.MeshStandardMaterial({map:fluxTex,color:0xd8dbd2,roughness:.8,metalness:.1}));
+const rodCore=new THREE.Mesh(new THREE.CylinderGeometry(.0008,.0008,.007,8),
+  new THREE.MeshStandardMaterial({color:0x9aa2ad,metalness:1,roughness:.3}));
+const rodTipGlow=new THREE.Mesh(new THREE.SphereGeometry(.0026,10,8),
+  new THREE.MeshStandardMaterial({color:0x110800,emissive:0xff2800,emissiveIntensity:0}));
+const holder=new THREE.Group();
+{ const grip=new THREE.Mesh(new THREE.CylinderGeometry(.011,.013,.085,14),
+    new THREE.MeshStandardMaterial({color:0xa8271f,roughness:.6,metalness:.15}));
+  grip.position.y=.045;
+  const jaw=new THREE.Mesh(new THREE.BoxGeometry(.016,.03,.014),copperMat); jaw.position.y=-.004;
+  const lug=new THREE.Mesh(new THREE.CylinderGeometry(.007,.007,.02,10),rubberMat); lug.position.y=.095;
+  holder.add(grip,jaw,lug);
+  for(let k=0;k<3;k++){const ring=new THREE.Mesh(new THREE.TorusGeometry(.0122,.0018,6,14),rubberMat);
+    ring.rotation.x=Math.PI/2;ring.position.y=.03+k*.02;holder.add(ring);}
+}
+mmaGroup.add(rodMesh,rodCore,rodTipGlow,holder);
+mmaGroup.traverse(o=>{if(o.isMesh)o.castShadow=true;});
+
+// MIG torch
+const migGroup=new THREE.Group(); torchRoot.add(migGroup); migGroup.visible=false;
+const wireMesh=new THREE.Mesh(new THREE.CylinderGeometry(.00055,.00055,1,6),
+  new THREE.MeshStandardMaterial({color:0xc9a86a,metalness:1,roughness:.28}));
+{ const nozzle=new THREE.Mesh(new THREE.CylinderGeometry(.008,.0095,.032,14),copperMat);
+  nozzle.position.y=.022;
+  const tip=new THREE.Mesh(new THREE.CylinderGeometry(.003,.003,.012,8),
+    new THREE.MeshStandardMaterial({color:0xd8b070,metalness:1,roughness:.3}));
+  tip.position.y=.009;
+  const neckCurve=new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0,.036,0),new THREE.Vector3(.012,.07,0),
+    new THREE.Vector3(.045,.105,0),new THREE.Vector3(.085,.118,0)]);
+  const neck=new THREE.Mesh(new THREE.TubeGeometry(neckCurve,16,.0075,8),
+    new THREE.MeshStandardMaterial({color:0x22262e,metalness:.7,roughness:.45}));
+  const handle=new THREE.Mesh(new THREE.CylinderGeometry(.014,.016,.1,14),
+    new THREE.MeshStandardMaterial({color:0x1d3a5c,roughness:.55,metalness:.2}));
+  handle.rotation.z=Math.PI/2-.25; handle.position.set(.135,.125,0);
+  const trigger=new THREE.Mesh(new THREE.BoxGeometry(.028,.008,.012),
+    new THREE.MeshStandardMaterial({color:0xb03028,roughness:.5}));
+  trigger.position.set(.12,.104,0); trigger.rotation.z=-.25;
+  migGroup.add(nozzle,tip,neck,handle,trigger);
+  migGroup.traverse(o=>{if(o.isMesh)o.castShadow=true;});
+}
+migGroup.add(wireMesh);
+
+// dynamic torch cable / hose (throttled rebuild)
+let torchCable=null,cableTimer=0;
+const cableLastPos=new THREE.Vector3(999,0,0);
+function updateCable(force){
+  const end=new THREE.Vector3();
+  (S.process==='MMA'?holder:migGroup).getWorldPosition(end);
+  if(!force&&end.distanceTo(cableLastPos)<.008)return;
+  cableLastPos.copy(end);
+  const start=S.process==='MMA'?new THREE.Vector3(-.78,.5,-.06):new THREE.Vector3(.72,.68,-.3);
+  const mid1=start.clone().lerp(end,.35); mid1.y=Math.min(start.y,end.y)-.12;
+  const mid2=start.clone().lerp(end,.72); mid2.y=Math.max(.15,end.y-.22);
+  const curve=new THREE.CatmullRomCurve3([start,mid1,mid2,end]);
+  const geo=new THREE.TubeGeometry(curve,32,.0055,6);
+  if(torchCable){torchCable.geometry.dispose();torchCable.geometry=geo;}
+  else{torchCable=new THREE.Mesh(geo,rubberMat);torchCable.castShadow=true;scene.add(torchCable);}
+}
+
+/* ================================================================
+   7. ARC VISUALS / POOL / BEAD / PARTICLES
+   ================================================================ */
+const arcGroup=new THREE.Group(); scene.add(arcGroup);
+const arcCore=new THREE.Mesh(new THREE.SphereGeometry(.0026,10,8),
+  new THREE.MeshBasicMaterial({toneMapped:false}));
+arcCore.material.color.setRGB(3.2,3.5,4.2);
+const arcGlow=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:new THREE.Color(1.6,1.9,2.4),
+  blending:THREE.AdditiveBlending,depthWrite:false,transparent:true,toneMapped:false,fog:false}));
+arcGlow.scale.setScalar(.11);
+const arcFlare=new THREE.Sprite(new THREE.SpriteMaterial({map:flareTex,color:new THREE.Color(1.4,1.7,2.2),
+  blending:THREE.AdditiveBlending,depthWrite:false,transparent:true,toneMapped:false,fog:false}));
+arcFlare.scale.setScalar(.2);
+const arcShaft=new THREE.Mesh(new THREE.CylinderGeometry(.0012,.0035,1,8,1,true),
+  new THREE.MeshBasicMaterial({color:new THREE.Color(.9,1.2,1.8),transparent:true,opacity:.35,
+    blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false,side:THREE.DoubleSide}));
+arcGroup.add(arcCore,arcGlow,arcFlare,arcShaft);
+arcGroup.visible=false;
+
+const pool=new THREE.Mesh(new THREE.SphereGeometry(1,18,14),
+  new THREE.MeshStandardMaterial({color:0x141210,metalness:.85,roughness:.3,emissive:0xff7a1c,emissiveIntensity:0}));
+pool.visible=false; scene.add(pool);
+
+/* weld bead — instanced crescent ripples with per-instance heat */
+const rippleGeo=new THREE.TorusGeometry(1,.34,7,14,2.5);
+rippleGeo.rotateZ(Math.PI/2-1.25); rippleGeo.rotateX(-Math.PI/2); rippleGeo.rotateY(-Math.PI/2);
+const beadHeat=new THREE.InstancedBufferAttribute(new Float32Array(BEAD_CAP),1);
+beadHeat.setUsage(THREE.DynamicDrawUsage);
+rippleGeo.setAttribute('aHeat',beadHeat);
+const beadMat=new THREE.MeshStandardMaterial({color:0xffffff,metalness:.92,roughness:.42,envMapIntensity:.9});
+beadMat.onBeforeCompile=sh=>{
+  sh.vertexShader='attribute float aHeat;\nvarying float vHeat;\n'+sh.vertexShader
+    .replace('#include <begin_vertex>','#include <begin_vertex>\nvHeat=aHeat;');
+  sh.fragmentShader='varying float vHeat;\n'+GLSL_COMMON+sh.fragmentShader
+    .replace('#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=blackbodyGL(vHeat*2600.)*.85;');
+};
+const bead=new THREE.InstancedMesh(rippleGeo,beadMat,BEAD_CAP);
+bead.count=0; bead.receiveShadow=true; bead.frustumCulled=false;
+bead.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+scene.add(bead);
+const beadSeg=new Int16Array(BEAD_CAP);
+const hotBeads=[]; // {i, heat}
+const beadColor=new THREE.Color();
+
+/* sparks — HDR streaks with gravity + bounce */
+const SPARK_CAP=500;
+const sparks=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),
+  new THREE.MeshBasicMaterial({toneMapped:false}),SPARK_CAP);
+sparks.count=0; sparks.frustumCulled=false;
+sparks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+scene.add(sparks);
+const sparkP=[]; for(let i=0;i<SPARK_CAP;i++)sparkP.push({on:false,p:new THREE.Vector3(),v:new THREE.Vector3(),life:0,max:1,bounces:0});
+const sparkColor=new THREE.Color();
+let sparkCap=()=>S.quality==='high'?500:230;
+
+/* smoke — soft shader points */
+const SMOKE_CAP=160;
+const smokeGeo=new THREE.BufferGeometry();
+const smokePos=new Float32Array(SMOKE_CAP*3),smokeSize=new Float32Array(SMOKE_CAP),smokeAlpha=new Float32Array(SMOKE_CAP);
+smokeGeo.setAttribute('position',new THREE.BufferAttribute(smokePos,3).setUsage(THREE.DynamicDrawUsage));
+smokeGeo.setAttribute('aSize',new THREE.BufferAttribute(smokeSize,1).setUsage(THREE.DynamicDrawUsage));
+smokeGeo.setAttribute('aAlpha',new THREE.BufferAttribute(smokeAlpha,1).setUsage(THREE.DynamicDrawUsage));
+const smokeMat=new THREE.ShaderMaterial({
+  uniforms:{uMap:{value:smokeTex},uScale:{value:600},uCol:{value:new THREE.Color(.55,.58,.64)}},
+  vertexShader:`attribute float aSize;attribute float aAlpha;varying float vA;uniform float uScale;
+    void main(){vA=aAlpha;vec4 mv=modelViewMatrix*vec4(position,1.);
+    gl_PointSize=aSize*uScale/max(.1,-mv.z);gl_Position=projectionMatrix*mv;}`,
+  fragmentShader:`uniform sampler2D uMap;uniform vec3 uCol;varying float vA;
+    void main(){vec4 t=texture2D(uMap,gl_PointCoord);gl_FragColor=vec4(uCol,t.a*vA);}`,
+  transparent:true,depthWrite:false});
+const smoke=new THREE.Points(smokeGeo,smokeMat); smoke.frustumCulled=false; scene.add(smoke);
+const smokeP=[]; for(let i=0;i<SMOKE_CAP;i++)smokeP.push({on:false,life:0,max:1,x:0,y:0,z:0,vy:0,ph:0,sz:0});
+let smokeCap=()=>S.quality==='high'?160:80;
+
+/* dust motes in lamp cone */
+{ const n=90,pos=new Float32Array(n*3);
+  for(let i=0;i<n;i++){pos[i*3]=rand(-.6,.8);pos[i*3+1]=rand(.85,2);pos[i*3+2]=rand(-.5,.5);}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  const dust=new THREE.Points(g,new THREE.PointsMaterial({size:.005,map:glowTex,color:0xfff2cc,
+    transparent:true,opacity:.3,blending:THREE.AdditiveBlending,depthWrite:false}));
+  dust.userData.pos=pos; world.add(dust); world.userData.dust=dust;
+}
+
+/* spatter / scorch marks */
+const MARK_CAP=320;
+const marks=new THREE.InstancedMesh(new THREE.SphereGeometry(1,7,5),
+  new THREE.MeshStandardMaterial({color:0x1b1c20,roughness:.9,metalness:.3}),MARK_CAP);
+marks.count=0; marks.frustumCulled=false; scene.add(marks);
+function addMark(x,y,z,r,flat=.35){
+  if(marks.count>=MARK_CAP)return;
+  M4.compose(V3.set(x,y,z),Q.identity(),SC.set(r,r*flat,r));
+  marks.setMatrixAt(marks.count++,M4); marks.instanceMatrix.needsUpdate=true;
+}
+
+/* burn-through hole rims */
+const holeGroup=new THREE.Group(); scene.add(holeGroup);
+const holeGeos=[];
+for(let v=0;v<3;v++){
+  const shape=new THREE.Shape(),n=14;
+  for(let i=0;i<=n;i++){const a=i/n*Math.PI*2,r=.0085*(.78+rand(.44));
+    const x=Math.cos(a)*r,z=Math.sin(a)*r; i===0?shape.moveTo(x,z):shape.lineTo(x,z);}
+  const hole=new THREE.Path(),m=12;
+  for(let i=0;i<=m;i++){const a=i/m*Math.PI*2,r=.0038*(.72+rand(.55));
+    const x=Math.cos(a)*r,z=Math.sin(a)*r; i===0?hole.moveTo(x,z):hole.lineTo(x,z);}
+  shape.holes.push(hole);
+  const g=new THREE.ShapeGeometry(shape); g.rotateX(-Math.PI/2); holeGeos.push(g);
+}
+const holes=[]; // {mesh, glow}
+function spawnHole(i){
+  const x=-L/2+(i+.5)*SEGLEN;
+  const mat=new THREE.MeshStandardMaterial({color:0x14100c,roughness:.85,metalness:.35,
+    emissive:0xff4400,emissiveIntensity:2.6,side:THREE.DoubleSide});
+  const mesh=new THREE.Mesh(holeGeos[i%3],mat);
+  mesh.position.set(x,PLATE_TOP+.0004,0); mesh.rotation.y=rand(6.3);
+  holeGroup.add(mesh); holes.push({mesh,glow:2.6});
+  const slag=new THREE.Mesh(new THREE.SphereGeometry(.004,8,6),
+    new THREE.MeshStandardMaterial({color:0x17130e,roughness:.9}));
+  slag.scale.y=.4; slag.position.set(x,TABLE_Y+.001,rand(-.003,.003)); holeGroup.add(slag);
+}
+
+/* ================================================================
+   8. POST-PROCESSING — bloom + auto-darkening helmet (ADF)
+   ================================================================ */
+composer=new EffectComposer(renderer);
+composer.setPixelRatio(PR());
+composer.addPass(new RenderPass(scene,camera));
+bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),1.1,.55,1.0);
+composer.addPass(bloomPass);
+const ADFShader={
+  uniforms:{tDiffuse:{value:null},uActive:{value:0},uTrans:{value:.06},
+    uTint:{value:new THREE.Color(.55,1,.68)},uThresh:{value:1.15},uTime:{value:0}},
+  vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader:`uniform sampler2D tDiffuse;uniform float uActive,uTrans,uThresh,uTime;uniform vec3 uTint;varying vec2 vUv;
+    float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+    void main(){
+      vec3 c=texture2D(tDiffuse,vUv).rgb;
+      float lum=dot(c,vec3(.2126,.7152,.0722));
+      float keep=smoothstep(uThresh,uThresh*4.,lum);
+      vec3 filtered=c*uTint*uTrans;
+      vec3 outC=mix(c,mix(filtered,c,keep),uActive);
+      float d=distance(vUv,vec2(.5));
+      outC*=1.-.32*smoothstep(.42,.86,d);
+      outC+=(hash(vUv*vec2(1920.,1080.)+fract(uTime))-.5)*.012;
+      gl_FragColor=vec4(outC,1.);
+    }`};
+adfPass=new ShaderPass(ADFShader);
+composer.addPass(adfPass);
+composer.addPass(new OutputPass());
+
+/* ================================================================
+   9. UI HELPERS — toasts, log, sync
+   ================================================================ */
+function toast(msg,type='info',dur=3200){
+  const w=$('toastWrap');
+  while(w.children.length>=3)w.removeChild(w.firstChild);
+  const el=document.createElement('div');el.className='toast '+type;el.textContent=msg;
+  w.appendChild(el);
+  setTimeout(()=>{el.classList.add('out');setTimeout(()=>el.remove(),320);},dur);
+}
+function log(msg,type='info'){
+  const ul=$('eventLog'),li=document.createElement('li');li.className=type;
+  const t=Math.floor(sim.arcTime);
+  li.innerHTML=`<i>${String(Math.floor(t/60)).padStart(2,'0')}:${String(t%60).padStart(2,'0')}</i><span></span>`;
+  li.querySelector('span').textContent=msg;
+  ul.prepend(li); while(ul.children.length>6)ul.removeChild(ul.lastChild);
+}
+function syncMachine(){
+  $('ampsVal').innerHTML=`${S.amps} <em>A</em>`;
+  $('hAmps').innerHTML=`CURRENT <b>${S.amps} A</b>`;
+  $('hProcess').innerHTML=`PROC <b>${S.process}</b>`;
+  const r=rec(),lo=(r[0]-60)/160*100,wd=(r[1]-r[0])/160*100;
+  const band=$('recBand');band.style.left=lo+'%';band.style.width=wd+'%';
+  $('recLabel').textContent=`Ø${diaMM().toFixed(1)} rec. ${r[0]}–${r[1]} A`;
+  const led=$('matchLED');
+  if(S.amps<r[0]-12){led.className='low';led.textContent='LOW · STICK RISK';}
+  else if(S.amps>r[1]*1.15){led.className='high';led.textContent='HIGH · BURN RISK';}
+  else{led.className='ok';led.textContent='MATCHED';}
+  const vi=vIdeal();
+  $('hudSpeedWin').textContent=`target ${(vi*.55).toFixed(1)}–${(vi*1.75).toFixed(1)} mm/s`;
+  $('arcVal').innerHTML=`${S.arcLen.toFixed(1)} <em>mm</em>`;
+  $('wireVal').innerHTML=`${S.wireFeed.toFixed(1)} <em>m/min</em>`;
+  drawScreen();
+}
+function setStateChip(){
+  const m=sim.mode,el=$('hudState'),led=$('hLed'),txt=$('hStateTxt');
+  const map={ready:['READY','ready'],arcing:['ARC ON','arc'],stuck:['STUCK!','stuck'],stub:['STUB — SWAP ROD','stub'],inspect:['NDT INSPECTION','inspect']};
+  const [label,cls]=map[m]||map.ready;
+  el.textContent=label; el.className=cls;
+  led.className='led '+cls; txt.textContent=label;
+  $('newRodBtn').classList.toggle('pulse',m==='stub');
+}
+
+/* ================================================================
+   10. INPUT — raycast torch drag, arc ignition, sticking
+   ================================================================ */
+const raycaster=new THREE.Raycaster(),ndc=new THREE.Vector2();
+let pointerNDC=new THREE.Vector2(),pointerDirty=false,activePointers=0;
+
+function raycastWork(cx,cy){
+  ndc.set(cx/innerWidth*2-1,-(cy/innerHeight)*2+1);
+  raycaster.setFromCamera(ndc,camera);
+  const hit=raycaster.intersectObject(hitPlane,false)[0];
+  if(!hit)return null;
+  return hit.point;
+}
+function onPlate(p){return Math.abs(p.x)<=L/2&&Math.abs(p.z)<=PLATE_W+GAP/2;}
+function inZone(p){return Math.abs(p.x)<=L/2-.002&&Math.abs(p.z)<=WELD_ZONE;}
+const segAt=x=>clamp(Math.floor((x+L/2)/SEGLEN),0,SEG-1);
+
+canvas.addEventListener('contextmenu',e=>e.preventDefault());
+canvas.addEventListener('pointerdown',e=>{
+  activePointers++;
+  if(e.button===2){canvas.classList.add('orbiting');return;}
+  if(e.button!==0&&e.pointerType==='mouse')return;
+  if(activePointers>1){endArc(false);return;}
+  if(sim.mode==='inspect'){ // click-to-focus a segment
+    ndc.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);
+    raycaster.setFromCamera(ndc,camera);
+    const hit=raycaster.intersectObject(inspectBoxes,false)[0];
+    if(hit&&hit.instanceId!==undefined)focusSeg(hit.instanceId);
+    return;
+  }
+  canvas.setPointerCapture(e.pointerId);
+  const p=raycastWork(e.clientX,e.clientY);
+  if(!p)return;
+  sim.target.set(clamp(p.x,-L/2-.02,L/2+.02),PLATE_TOP,clamp(p.z,-.1,.1));
+  sim.pos.copy(sim.target);
+  sim.pressed=true; sim.idleT=0;
+  tryIgnite();
+});
+canvas.addEventListener('pointermove',e=>{
+  pointerNDC.set(e.clientX,e.clientY); pointerDirty=true; sim.idleT=0;
+});
+function releasePointer(e){
+  activePointers=Math.max(0,activePointers-1);
+  canvas.classList.remove('orbiting');
+  if(e.button===2)return;
+  if(sim.pressed){sim.pressed=false;endArc(true);}
+}
+canvas.addEventListener('pointerup',releasePointer);
+canvas.addEventListener('pointercancel',releasePointer);
+canvas.addEventListener('wheel',()=>{sim.idleT=0;},{passive:true});
+
+function tryIgnite(){
+  if(sim.mode==='inspect'||sim.mode==='stuck')return;
+  if(S.process==='MMA'&&sim.rodLen<=ROD_STUB){
+    sim.mode='stub';setStateChip();
+    toast('Stub reached — press E or NEW ELECTRODE','warn');return;
+  }
+  const r=rec(),low=S.amps<r[0]-12;
+  if(low&&Math.random()<.45){
+    sim.flashT=.13;Sound.sputter();
+    if(clock.elapsedTime-sim.lastFailToast>3){sim.lastFailToast=clock.elapsedTime;
+      toast('Arc won\'t strike — amperage too low for Ø'+diaMM().toFixed(1),'warn');
+      log('Failed ignition (low current)','warn');}
+    return;
+  }
+  sim.mode='arcing';sim.stickT=0;sim.distAcc=0;
+  Sound.ignition();setStateChip();
+  log(`Arc struck · ${S.amps}A · Ø${diaMM().toFixed(1)} ${S.process}`,'info');
+}
+function endArc(userRelease){
+  if(sim.mode==='stuck'){
+    Sound.stick(false);Sound.clank();
+    log('Electrode broken free','warn');
+    sim.rodGlow=Math.max(sim.rodGlow,.6);
+    sim.mode='ready';setStateChip();
+  }else if(sim.mode==='arcing'){
+    sim.mode='ready';setStateChip();
+  }
+  sim.stickT=0;
+}
+function doStick(){
+  sim.mode='stuck';Sound.stick(true);setStateChip();
+  toast('ELECTRODE STUCK! Release to break free','bad',2600);
+  log('Electrode frozen to pool — 50Hz hum','bad');
+  for(let k=0;k<8;k++)spawnSpark(sim.pos.x,PLATE_TOP+.002,sim.pos.z,.4);
+}
+
+/* ================================================================
+   11. WELDING PHYSICS
+   ================================================================ */
+function spawnSpark(x,y,z,pow=1){
+  const cap=sparkCap();
+  for(let i=0;i<cap;i++){const s=sparkP[i];
+    if(!s.on){s.on=true;s.p.set(x+rand(-.002,.002),y,z+rand(-.002,.002));
+      const a=rand(Math.PI*2),up=rand(.5,2.1)*pow;
+      s.v.set(Math.cos(a)*rand(.15,1.1)*pow-sim.vel.x*40,up,Math.sin(a)*rand(.15,1.1)*pow);
+      s.max=s.life=rand(.4,1.4);s.bounces=0;return;}}
+}
+function spawnSmoke(x,y,z){
+  const cap=smokeCap();
+  for(let i=0;i<cap;i++){const s=smokeP[i];
+    if(!s.on){s.on=true;s.x=x+rand(-.004,.004);s.y=y;s.z=z+rand(-.004,.004);
+      s.vy=rand(.08,.16);s.ph=rand(6.3);s.max=s.life=rand(2,3.2);s.sz=rand(.015,.03);return;}}
+}
+function depositRipple(x,z,i,quality,widthMm,hMm,jitter){
+  if(bead.count>=BEAD_CAP)return;
+  const idx=bead.count++;
+  const dir=Math.atan2(sim.vel.z,sim.vel.x||.0001);
+  Q.setFromAxisAngle(UP,-dir+rand(-.12,.12)+jitter);
+  const w=widthMm/1000,h=hMm/1000;
+  V3.set(x+rand(-.0003,.0003),PLATE_TOP+segs[i].height*.0005+.0002,z);
+  SC.set(.0024,h/.68,w/1.93);
+  M4.compose(V3,Q,SC);
+  bead.setMatrixAt(idx,M4);
+  const shade=quality==='good'?rand(.58,.68):quality==='cold'?rand(.32,.4):quality==='porous'?rand(.44,.5):rand(.5,.58);
+  beadColor.setRGB(shade,shade*1.01,shade*1.06);
+  bead.setColorAt(idx,beadColor);
+  beadHeat.array[idx]=1;
+  beadSeg[idx]=i;
+  hotBeads.push({i:idx,heat:1});
+  bead.instanceMatrix.needsUpdate=true;
+  if(bead.instanceColor)bead.instanceColor.needsUpdate=true;
+  beadHeat.needsUpdate=true;
+}
+function burnThrough(i){
+  const s=segs[i]; if(s.burned)return;
+  s.burned=true;s.quality='burn';s.T=1900;s.burnTimer=0;
+  plateBurn[i]=1;
+  if(i>0)plateBurn[i-1]=Math.max(plateBurn[i-1],.45);
+  if(i<SEG-1)plateBurn[i+1]=Math.max(plateBurn[i+1],.45);
+  setPlateMatrices();setRootMatrices();spawnHole(i);
+  if(i>0)segs[i-1].T+=350; if(i<SEG-1)segs[i+1].T+=350;
+  for(let k=0;k<26;k++)spawnSpark(-L/2+(i+.5)*SEGLEN,PLATE_TOP,0,1.6);
+  for(let k=0;k<10;k++){const sp=sparkP.find(p=>!p.on);
+    if(sp){sp.on=true;sp.p.set(-L/2+(i+.5)*SEGLEN,PLATE_TOP-.004,rand(-.003,.003));
+      sp.v.set(rand(-.2,.2),-rand(.2,.7),rand(-.2,.2));sp.max=sp.life=rand(.3,.7);sp.bounces=1;}}
+  // sag existing bead into the hole
+  for(let k=0;k<bead.count;k++)if(Math.abs(beadSeg[k]-i)<=1){
+    bead.getMatrixAt(k,M4);M4.decompose(V3,Q,SC);V3.y-=.0035;SC.multiplyScalar(.85);
+    M4.compose(V3,Q,SC);bead.setMatrixAt(k,M4);beadHeat.array[k]=1;hotBeads.push({i:k,heat:1});
+  }
+  bead.instanceMatrix.needsUpdate=true;beadHeat.needsUpdate=true;
+  Sound.burn();shadowDirty=true;
+  const mm=Math.round((i+.5)*SEGLEN*1000);
+  toast(`BURN-THROUGH at ${mm} mm! Reduce heat input`,'bad',3600);
+  log(`Burn-through defect @ ${mm}mm`,'bad');
+}
+
+let shadowDirty=true;
+function physics(dt){
+  const t=clock.elapsedTime;
+  // hover raycast (once per frame)
+  if(pointerDirty){pointerDirty=false;
+    const p=raycastWork(pointerNDC.x,pointerNDC.y);
+    if(p){sim.hover=true;
+      if(!sim.pressed&&sim.mode!=='inspect')
+        sim.target.set(clamp(p.x,-L/2-.02,L/2+.02),PLATE_TOP,clamp(p.z,-.1,.1));
+    }else sim.hover=false;
+    if(sim.pressed&&p)sim.target.set(clamp(p.x,-L/2-.02,L/2+.02),PLATE_TOP,clamp(p.z,-.1,.1));
+  }
+  // idle park
+  if(!sim.pressed&&!sim.hover&&sim.mode!=='inspect'){
+    sim.target.set(-L/2-.02,PLATE_TOP+Math.sin(t*1.2)*.003+.004,0);
+  }
+  // smooth torch motion
+  sim.prev.copy(sim.pos);
+  const k=1-Math.exp(-dt*(sim.pressed?22:10));
+  sim.pos.lerp(sim.target,k);
+  sim.vel.copy(sim.pos).sub(sim.prev).divideScalar(Math.max(dt,1e-4));
+  const instSpeed=Math.abs(sim.vel.x)*1000;
+  sim.speed=lerp(sim.speed,instSpeed,1-Math.exp(-dt/.12));
+  sim.zSlow=lerp(sim.zSlow,sim.pos.z,1-Math.exp(-dt));
+  sim.weave=lerp(sim.weave,Math.abs(sim.pos.z-sim.zSlow)*1000,1-Math.exp(-dt/.4));
+
+  const arcing=sim.mode==='arcing';
+  const r=rec(),low=S.amps<r[0]-12;
+  const i=segAt(sim.pos.x);
+  const onP=onPlate(sim.pos),inZ=inZone(sim.pos);
+
+  // sticking (MMA): pressed into metal without smooth movement
+  if(arcing&&S.process==='MMA'){
+    if(sim.speed<1.2&&inZ){
+      sim.stickT+=dt*(low?3:1)*(1+Math.max(0,r[0]-S.amps)/40);
+      if(sim.stickT>.55)doStick();
+    }else sim.stickT=Math.max(0,sim.stickT-dt*2);
+  }
+  // electrode burn-down
+  if(arcing&&S.process==='MMA'){
+    sim.rodLen-=S.amps*.028*Math.pow(3.2/diaMM(),1.5)*dt;
+    if(sim.rodLen<=ROD_STUB){sim.rodLen=ROD_STUB;sim.mode='stub';setStateChip();
+      toast('Stub reached — press E for a fresh electrode','warn');
+      log('Electrode consumed','warn');Sound.sputter();}
+  }
+  // arc time / heat input
+  if(arcing){
+    sim.arcTime+=dt;
+    const dwell=sim.speed<1.2?1.3:1;
+    const sigma=(2.1+S.arcLen*.34+diaMM()*.22)/1000;
+    const P=S.amps*9.2*(.0031/sigma)*dwell;
+    const reach=Math.ceil(sigma*4/SEGLEN);
+    for(let j=Math.max(0,i-reach);j<=Math.min(SEG-1,i+reach);j++){
+      const dx=(-L/2+(j+.5)*SEGLEN)-sim.pos.x;
+      const g=Math.exp(-dx*dx/(2*sigma*sigma));
+      const zAtt=inZ?1:Math.exp(-Math.pow((Math.abs(sim.pos.z)-WELD_ZONE)/.012,2));
+      segs[j].T+=P*g*zAtt*dt;
+    }
+    if(segs[i].T>1900)sim.overheatTime+=dt;
+    // deposition along seam
+    if(inZ&&!segs[i].burned){
+      const spacing=(S.process==='MIG'?.6+S.wireFeed*.16:1.35)*(segs[i].quality==='cold'?1.6:1);
+      sim.distAcc+=Math.abs(sim.pos.x-sim.prev.x)*1000;
+      const vi=vIdeal();
+      while(sim.distAcc>spacing){
+        sim.distAcc-=spacing;
+        let quality;
+        if(sim.speed>vi*1.75||segs[i].T<780)quality='cold';
+        else if(Math.random()<(Math.max(0,S.arcLen-4)*.05+(low?.08:0)))quality='porous';
+        else if(S.amps>r[1]*1.12&&sim.speed>vi*.9)quality='undercut';
+        else quality='good';
+        const slowBoost=1+clamp((vi-sim.speed)/vi,0,.6)*.5;
+        const weaveBoost=1+clamp(sim.weave,0,5)*.07;
+        let wMm=diaMM()*1.9*(.75+S.amps/240)*slowBoost*weaveBoost+segs[i].height*.12;
+        let hMm=1.1+S.amps/220+clamp((vi-sim.speed)/vi,0,1)*.9;
+        let z=sim.pos.z*.35,jit=0;
+        if(quality==='cold'){wMm*=.42;hMm*=1.45;z+=rand(-.0022,.0022);jit=rand(-.5,.5);}
+        depositRipple(sim.pos.x,z,i,quality,wMm,hMm,jit);
+        const s=segs[i];
+        s.deposits++;s.welded=true;sim.deposits++;
+        if(quality==='good'||s.quality===null||s.quality==='cold'||(s.quality==='porous'&&s.T>1400)||s.quality==='undercut')
+          {if(s.quality!=='burn')s.quality=quality==='good'?'good':(s.quality==='good'&&quality!=='good'?s.quality:quality);}
+        if(quality==='good'&&s.quality!=='burn')s.quality='good';
+        s.height=Math.min(7,s.height+hMm*.45);
+        if(quality==='good')sim.speeds.push(sim.speed);
+        if(quality==='undercut'){addMark(sim.pos.x,PLATE_TOP+.0003,z+wMm/2000+.0006,.0035,.12);
+          addMark(sim.pos.x,PLATE_TOP+.0003,z-wMm/2000-.0006,.0035,.12);}
+        if(quality==='porous'){addMark(sim.pos.x+rand(-.001,.001),PLATE_TOP+s.height*.0005+.0005,z,.0007,.8);
+          if(Math.random()<.4)Sound.pop();}
+        shadowDirty=true;
+      }
+    }else if(onP&&!inZ){ // stray arc strikes
+      sim.strikeT+=dt;
+      if(sim.strikeT>.5){sim.strikeT=0;sim.strikes++;
+        addMark(sim.pos.x,PLATE_TOP+.0003,sim.pos.z,.004,.2);
+        if(t-sim.lastStrikeToast>4){sim.lastStrikeToast=t;
+          toast('Arc strike outside the seam — QC penalty','warn');
+          log('Stray arc strike on parent metal','warn');}
+      }
+    }
+    // spark & smoke emission
+    const spatter=1+Math.max(0,S.arcLen-3)*.28+(low?.6:0);
+    sim.sparkAcc+=dt*85*(S.amps/120)*spatter*S.sparkMul;
+    while(sim.sparkAcc>=1){sim.sparkAcc--;spawnSpark(sim.pos.x,PLATE_TOP+.002,sim.pos.z*.5,1);}
+    if(S.smoke){sim.smokeAcc+=dt*11;
+      while(sim.smokeAcc>=1){sim.smokeAcc--;spawnSmoke(sim.pos.x,PLATE_TOP+.006,sim.pos.z*.5);}}
+  }
+  // heat diffusion + cooling + burn detection
+  let anyHot=false;
+  const prevT=new Float32Array(SEG);
+  for(let j=0;j<SEG;j++)prevT[j]=segs[j].T;
+  for(let j=0;j<SEG;j++){
+    const s=segs[j];
+    const l=prevT[Math.max(0,j-1)],rr=prevT[Math.min(SEG-1,j+1)];
+    s.T+=(l+rr-2*prevT[j])*1.8*dt;
+    s.T-=(s.T-20)*(.32+.00026*s.T)*dt;
+    s.T=Math.max(20,s.T);
+    if(s.T>s.peak){s.peak=s.T;tintDirty=true;}
+    if(!s.burned){
+      s.burnTimer=Math.max(0,s.burnTimer+dt*(s.T>2150?1:s.T>1750?.3:-.8));
+      if(s.burnTimer>.6||s.T>2500)burnThrough(j);
+    }
+    if(s.T>60)anyHot=true;
+  }
+  if(anyHot||heatWasHot){
+    for(let j=0;j<SEG;j++){
+      heatData[j*4]=clamp(segs[j].T/2600,0,1)*255;
+      heatData[j*4+3]=255;
+    }
+    heatTex.needsUpdate=true;
+  }
+  heatWasHot=anyHot;
+  if(tintDirty){tintDirty=false;
+    for(let j=0;j<SEG;j++){
+      tintData[j*4]=clamp((segs[j].peak-260)/1050,0,1)*255;
+      tintData[j*4+1]=segs[j].burned?255:0;
+      tintData[j*4+3]=255;
+    }
+    tintTex.needsUpdate=true;
+  }
+  // hot bead cooling
+  if(hotBeads.length){
+    for(let k=hotBeads.length-1;k>=0;k--){
+      const h=hotBeads[k];h.heat*=Math.exp(-dt*1.05);
+      beadHeat.array[h.i]=h.heat;
+      if(h.heat<.02){beadHeat.array[h.i]=0;hotBeads.splice(k,1);}
+    }
+    beadHeat.needsUpdate=true;
+  }
+  // hole rim cooling
+  for(const h of holes){h.glow=Math.max(.04,h.glow*Math.exp(-dt*.7));h.mesh.material.emissiveIntensity=h.glow;}
+  // stuck glow
+  sim.rodGlow=lerp(sim.rodGlow,sim.mode==='stuck'?1:0,1-Math.exp(-dt*(sim.mode==='stuck'?6:1.2)));
+  // arc visual intensity
+  sim.flashT=Math.max(0,sim.flashT-dt);
+  const targetVis=arcing?(.75+Math.random()*.5+(low?rand(-.4,.3):0)):(sim.flashT>0?.6:0);
+  sim.arcVis=lerp(sim.arcVis,Math.max(0,targetVis),1-Math.exp(-dt*30));
+  // audio
+  Sound.update(dt,arcing,low);
+  // ADF
+  const adfTarget=(sim.arcVis>.12&&sim.mode!=='inspect')?1:0;
+  sim.adf=lerp(sim.adf,adfTarget,1-Math.exp(-dt*(adfTarget?26:9)));
+}
+let heatWasHot=false,tintDirty=false;
+
+/* ================================================================
+   12. VISUAL SYNC (torch pose, arc, pool, particles)
+   ================================================================ */
+const axis=new THREE.Vector3();
+function visuals(dt){
+  const t=clock.elapsedTime;
+  const arcing=sim.mode==='arcing';
+  // torch pose
+  axis.set(.32+clamp(sim.vel.x*6,-.22,.22),1,clamp(sim.vel.z*6,-.18,.18)).normalize();
+  torchRoot.position.copy(sim.pos);
+  torchRoot.quaternion.setFromUnitVectors(UP,axis);
+  const arcM=S.arcLen/1000;
+  if(S.process==='MMA'){
+    const lenM=Math.max(sim.rodLen,ROD_STUB)/1000;
+    const rad=diaMM()/2000;
+    rodMesh.scale.set(rad,lenM,rad);rodMesh.position.y=arcM+lenM/2;
+    rodCore.position.y=arcM+.002;
+    rodTipGlow.position.y=arcM+.001;
+    rodTipGlow.material.emissiveIntensity=sim.rodGlow*3.2;
+    holder.position.y=arcM+lenM+.012;
+    stuckLight.position.copy(sim.pos).addScaledVector(axis,arcM);
+    stuckLight.intensity=sim.rodGlow*1.4;
+  }else{
+    wireMesh.scale.y=arcM+.004;wireMesh.position.y=(arcM+.004)/2+.004;
+    stuckLight.intensity=0;
+  }
+  cableTimer-=dt;
+  if(cableTimer<=0){cableTimer=.12;updateCable(false);}
+  // arc visuals
+  const vis=sim.arcVis;
+  arcGroup.visible=vis>.02;
+  if(arcGroup.visible){
+    const p=V3.copy(sim.pos).addScaledVector(axis,arcM*.45);
+    arcGroup.position.copy(p);
+    arcCore.scale.setScalar(.6+vis*.8+Math.random()*.25);
+    arcGlow.scale.setScalar(.06+vis*.09*(0.8+Math.random()*.4));
+    arcFlare.scale.setScalar(.13+vis*.15);
+    arcFlare.material.rotation+=dt*2.4;
+    arcShaft.scale.y=Math.max(arcM,.001);
+    arcShaft.position.copy(axis).multiplyScalar(arcM*.28);
+    arcShaft.quaternion.copy(torchRoot.quaternion);
+    arcShaft.material.opacity=.22*vis;
+    arcLight.position.copy(p);
+    arcLight.intensity=vis*(2.4+S.amps*.006)*(0.8+Math.random()*.4)*(0.6+S.glare*.5);
+  }else arcLight.intensity=0;
+  // molten pool
+  const i=segAt(sim.pos.x),T=segs[i].T;
+  const nearPool=(arcing||sim.mode==='stuck'||T>900)&&inZone(sim.pos)&&!segs[i].burned;
+  pool.visible=nearPool&&T>820;
+  if(pool.visible){
+    const heatN=clamp((T-820)/1600,0,1);
+    const w=(.0035+heatN*.006+S.amps*.000004)*(1+Math.sin(t*9)*.05);
+    pool.scale.set(w,w*(.34-heatN*.1),w*.8);
+    pool.position.set(sim.pos.x,PLATE_TOP-.0008+(segs[i].height*.0002),sim.pos.z*.35);
+    const c=bbJS(T);
+    pool.material.emissive.setRGB(c[0]/255*2.6,c[1]/255*2.6,c[2]/255*2.6);
+    pool.material.emissiveIntensity=1;
+    if(S.smoke&&T>1300&&Math.random()<dt*4)spawnSmoke(sim.pos.x,PLATE_TOP+.005,sim.pos.z*.3);
+  }
+  // sparks
+  let n=0;
+  const cap=sparkCap();
+  for(let k=0;k<cap;k++){const s=sparkP[k];if(!s.on)continue;
+    s.life-=dt;
+    if(s.life<=0){s.on=false;
+      if(Math.random()<.13&&s.p.y>TABLE_Y-.01){
+        const onTable=Math.abs(s.p.x)<.55&&Math.abs(s.p.z)<.35;
+        addMark(s.p.x,onTable?(Math.abs(s.p.x)<L/2&&Math.abs(s.p.z)<PLATE_W+GAP/2?PLATE_TOP:TABLE_Y)+.0004:.0004,s.p.z,rand(.0006,.0013));}
+      continue;}
+    s.v.y-=9.8*dt;
+    s.p.addScaledVector(s.v,dt);
+    // bounce surfaces
+    let floorY=0;
+    if(Math.abs(s.p.x)<.55&&Math.abs(s.p.z)<.35)floorY=TABLE_Y;
+    if(Math.abs(s.p.x)<L/2&&Math.abs(s.p.z)<PLATE_W+GAP/2&&s.p.y>TABLE_Y+.004)floorY=PLATE_TOP;
+    if(s.p.y<floorY+.0006&&s.v.y<0){
+      s.p.y=floorY+.0006;s.v.y*=-.32;s.v.x*=.6;s.v.z*=.6;s.bounces++;
+      if(s.bounces>2)s.life=Math.min(s.life,.12);
+    }
+    const speed=s.v.length();
+    const len=clamp(speed*.02,.003,.028);
+    Q.setFromUnitVectors(UP,V3.copy(s.v).normalize());
+    SC.set(.0011,len,.0011);
+    M4.compose(s.p,Q,SC);
+    sparks.setMatrixAt(n,M4);
+    const heat=s.life/s.max;
+    const c=bbJS(700+heat*1800);
+    sparkColor.setRGB(c[0]/255*(1+heat*2.6),c[1]/255*(1+heat*2.6),c[2]/255*(1+heat*2.6));
+    sparks.setColorAt(n,sparkColor);
+    n++;
+  }
+  sparks.count=n;
+  if(n){sparks.instanceMatrix.needsUpdate=true;if(sparks.instanceColor)sparks.instanceColor.needsUpdate=true;}
+  // smoke
+  let sn=0;const scap=smokeCap();
+  for(let k=0;k<scap;k++){const s=smokeP[k];if(!s.on)continue;
+    s.life-=dt;
+    if(s.life<=0){s.on=false;continue;}
+    const age=1-s.life/s.max;
+    s.y+=s.vy*dt;s.x+=Math.sin(t*1.3+s.ph)*.02*dt;s.z+=Math.cos(t*1.1+s.ph)*.02*dt;
+    smokePos[sn*3]=s.x;smokePos[sn*3+1]=s.y;smokePos[sn*3+2]=s.z;
+    smokeSize[sn]=s.sz+age*.075;
+    smokeAlpha[sn]=Math.sin(Math.min(age*3,1)*Math.PI*.5)*(1-age)*.3;
+    sn++;
+  }
+  smokeGeo.setDrawRange(0,sn);
+  smokeGeo.attributes.position.needsUpdate=true;
+  smokeGeo.attributes.aSize.needsUpdate=true;
+  smokeGeo.attributes.aAlpha.needsUpdate=true;
+  smokeMat.uniforms.uCol.value.setRGB(.5+vis*.35,.53+vis*.22,.6+vis*.05);
+  // dust drift
+  const dust=world.userData.dust,dp=dust.userData.pos;
+  for(let k=0;k<dp.length;k+=3){
+    dp[k]+=Math.sin(t*.3+k)*.00006;dp[k+1]+=Math.cos(t*.22+k)*.00005;
+    if(dp[k+1]<.82)dp[k+1]=2;
+  }
+  dust.geometry.attributes.position.needsUpdate=true;
+  // ADF + bloom
+  adfPass.uniforms.uActive.value=sim.adf;
+  adfPass.uniforms.uTrans.value=S.shade===9?.14:S.shade===11?.06:.025;
+  adfPass.uniforms.uTime.value=t;
+  bloomPass.strength=.25+S.glare*.85;
+  // torch shadows only when it moves
+  if(sim.pos.distanceToSquared(shadowLastPos)>1e-7){shadowLastPos.copy(sim.pos);shadowDirty=true;}
+  guideGroup.visible=S.guide&&sim.mode!=='inspect';
+}
+const shadowLastPos=new THREE.Vector3(999,0,0);
+function bbJS(T){
+  const s=(a,b)=>clamp((T-a)/(b-a),0,1);
+  let r=140*s(480,760),g=8*s(480,760),b=0;
+  const m=(c,t2,f)=>c+(t2-c)*f;
+  let f=s(760,1080);r=m(r,255,f);g=m(g,80,f);b=m(b,10,f);
+  f=s(1080,1450);r=255;g=m(g,190,f);b=m(b,80,f);
+  f=s(1450,2000);g=m(g,240,f);b=m(b,215,f);
+  return [r,g,b];
+}
+
+/* ================================================================
+   13. NDT INSPECTION / GRADING / REPORT
+   ================================================================ */
+const inspectBoxes=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),
+  new THREE.MeshBasicMaterial({transparent:true,opacity:.5,toneMapped:false,depthWrite:false}),SEG);
+inspectBoxes.count=0;inspectBoxes.frustumCulled=false;scene.add(inspectBoxes);
+const pins=new THREE.InstancedMesh(new THREE.ConeGeometry(.0032,.009,6),
+  new THREE.MeshBasicMaterial({toneMapped:false}),SEG);
+pins.count=0;pins.frustumCulled=false;scene.add(pins);
+const pinSegs=[];
+const CLS_COL={good:new THREE.Color(.15,1.1,.45),warn:new THREE.Color(1.2,.85,.15),
+  bad:new THREE.Color(1.3,.2,.2),none:new THREE.Color(.2,.27,.38)};
+function classOf(s){
+  if(s.burned||s.quality==='burn')return 'bad';
+  if(!s.welded)return 'none';
+  if(s.quality==='porous')return 'bad';
+  if(s.quality==='cold'||s.quality==='undercut')return 'warn';
+  return 'good';
+}
+let lastMetrics=null;
+function computeMetrics(){
+  let welded=0,good=0,cold=0,under=0,porous=0,burn=0;
+  for(const s of segs){
+    if(s.welded)welded++;
+    if(s.burned){burn++;continue;}
+    if(s.quality==='good')good++;
+    else if(s.quality==='cold')cold++;
+    else if(s.quality==='undercut')under++;
+    else if(s.quality==='porous')porous++;
+  }
+  const coverage=welded/SEG;
+  const fusion=welded?good/welded:0;
+  const defectPenalty=clamp((cold+under*1.2+porous*1.6+burn*3)/SEG,0,1);
+  let consistency=.3;
+  if(sim.speeds.length>5){
+    const mean=sim.speeds.reduce((a,b)=>a+b,0)/sim.speeds.length;
+    const sd=Math.sqrt(sim.speeds.reduce((a,b)=>a+(b-mean)*(b-mean),0)/sim.speeds.length);
+    consistency=clamp(1-(sd/Math.max(mean,.1))*1.6,0,1);
+  }
+  const heatScore=1-clamp(sim.overheatTime/Math.max(sim.arcTime,.001)*2.2,0,1);
+  const cleanliness=clamp(1-sim.strikes*.12,0,1);
+  let score=Math.round(100*(.30*coverage+.30*fusion+.18*(1-defectPenalty)+.10*consistency+.07*heatScore+.05*cleanliness));
+  if(coverage<.15)score=Math.min(score,30);
+  const grades=[
+    [95,'6th Grade · NAKS','MASTER CERTIFIED — hazardous & critical structures','#6fe8a4'],
+    [86,'5th Grade · NAKS','Certified — high-pressure pipelines','#3ddc84'],
+    [75,'4th Grade · NAKS','Certified — load-bearing structures','#5fd4ff'],
+    [63,'3rd Grade · NAKS','Certified — general fabrication','#ffb020'],
+    [50,'2nd Grade · NAKS','Provisional — non-critical joints','#ff9a3c'],
+    [35,'1st Grade · NAKS','Trainee — supervised work only','#ff7a1c'],
+    [-1,'FAILED','Not certified — cut out and re-weld the coupon','#ff4d4d']];
+  const g=grades.find(x=>score>=x[0]);
+  return {score,coverage,fusion,defectPenalty,consistency,heatScore,cleanliness,
+    counts:{good,cold,under,porous,burn,none:SEG-welded},
+    grade:g[1],gradeDesc:g[2],gradeCol:g[3],
+    avgSpeed:sim.speeds.length?sim.speeds.reduce((a,b)=>a+b,0)/sim.speeds.length:0};
+}
+function enterInspect(){
+  if(sim.mode==='inspect')return;
+  sim.pressed=false;endArc(false);
+  if(sim.mode==='stuck'){Sound.stick(false);}
+  sim.mode='inspect';setStateChip();
+  sim.inspectPose={pos:camera.position.clone(),tgt:controls.target.clone()};
+  tweenCam(new THREE.Vector3(0,PLATE_TOP+.42,.30),new THREE.Vector3(0,PLATE_TOP,0),900);
+  // overlay
+  const counts={good:0,warn:0,bad:0,none:0};
+  pinSegs.length=0;
+  for(let i=0;i<SEG;i++){
+    const cls=classOf(segs[i]);counts[cls]++;
+    M4.compose(V3.set(-L/2+(i+.5)*SEGLEN,PLATE_TOP+.0095,0),Q.identity(),SC.set(SEGLEN*.92,.0025,.013));
+    inspectBoxes.setMatrixAt(i,M4);
+    inspectBoxes.setColorAt(i,CLS_COL[cls]);
+    if(cls==='warn'||cls==='bad')pinSegs.push(i);
+  }
+  inspectBoxes.count=SEG;inspectBoxes.instanceMatrix.needsUpdate=true;
+  if(inspectBoxes.instanceColor)inspectBoxes.instanceColor.needsUpdate=true;
+  pins.count=pinSegs.length;
+  $('legGood').textContent=counts.good;$('legWarn').textContent=counts.warn;
+  $('legBad').textContent=counts.bad;$('legNone').textContent=counts.none;
+  $('legend').classList.add('show');
+  // metrics panel
+  lastMetrics=computeMetrics();
+  buildInspectPanel(lastMetrics);
+  $('machinePanel').style.display='none';
+  $('inspectPanel').classList.add('show');
+  log(`NDT scan · score ${lastMetrics.score}/100 · ${lastMetrics.grade}`,'info');
+  toast('NDT overlay active — click legend chips or segments to focus','info');
+}
+function exitInspect(){
+  if(sim.mode!=='inspect')return;
+  sim.mode='ready';setStateChip();
+  inspectBoxes.count=0;pins.count=0;
+  $('legend').classList.remove('show');
+  $('inspectPanel').classList.remove('show');
+  $('machinePanel').style.display='flex';
+  if(sim.inspectPose)tweenCam(sim.inspectPose.pos,sim.inspectPose.tgt,800);
+}
+function focusSeg(i){
+  const x=-L/2+(i+.5)*SEGLEN;
+  tweenCam(new THREE.Vector3(x+.05,PLATE_TOP+.15,.13),new THREE.Vector3(x,PLATE_TOP,0),650);
+  const s=segs[i],cls=classOf(s);
+  const names={good:'Good fusion',warn:s.quality==='cold'?'Cold lap / lack of fusion':'Undercut',
+    bad:s.burned?'BURN-THROUGH':'Porosity',none:'Missing weld'};
+  toast(`Segment ${Math.round((i+.5)*SEGLEN*1000)}mm — ${names[cls]} · peak ${Math.round(s.peak)}°C`,
+    cls==='good'?'good':cls==='warn'?'warn':cls==='bad'?'bad':'info',2400);
+}
+function buildInspectPanel(m){
+  $('gradeName').textContent=m.grade;
+  $('gradeName').style.color=m.gradeCol;
+  $('gradeSub').textContent=m.gradeDesc;
+  const list=$('metricList');list.innerHTML='';
+  const rows=[
+    ['WELD COVERAGE',m.coverage,'good'],['FUSION QUALITY',m.fusion,'good'],
+    ['DEFECT-FREE RATIO',1-m.defectPenalty,'warn'],['TRAVEL CONSISTENCY',m.consistency,''],
+    ['HEAT CONTROL',m.heatScore,''],['ARC-STRIKE CLEANLINESS',m.cleanliness,'']];
+  for(const [lab,v,cls] of rows){
+    const d=document.createElement('div');d.className='mrow2';
+    d.innerHTML=`<div class="lab"><span>${lab}</span><b>${Math.round(v*100)}%</b></div><div class="mtrack"><i class="${cls}"></i></div>`;
+    list.appendChild(d);
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{d.querySelector('i').style.width=(v*100)+'%';}));
+  }
+  const dl=$('defectList');dl.innerHTML='';
+  const c=m.counts;
+  const add=(html)=>{const p=document.createElement('div');p.innerHTML=html;dl.appendChild(p);};
+  add(`<b>${Math.round(m.coverage*300)} mm</b> welded of 300 mm · avg travel <b>${m.avgSpeed.toFixed(1)} mm/s</b>`);
+  add(`Cold lap: <b>${c.cold}</b> · Undercut: <b>${c.under}</b> · Porosity: <b>${c.porous}</b> · Burn-through: <b>${c.burn}</b> · Strikes: <b>${sim.strikes}</b>`);
+  const defects=[];
+  segs.forEach((s,i)=>{const cls=classOf(s);
+    if(cls==='warn'||cls==='bad')defects.push(`${Math.round((i+.5)*SEGLEN*1000)}mm:${s.burned?'BURN':s.quality==='porous'?'POR':s.quality==='cold'?'COLD':'UCUT'}`);});
+  if(defects.length)add('Positions → '+defects.slice(0,18).join(' · ')+(defects.length>18?` … +${defects.length-18} more`:''));
+  else if(m.coverage>=.15)add('<b style="color:#3ddc84">No rejectable defects detected. Beautiful stack of dimes.</b>');
+  // animated grade ring
+  const ring=$('gradeRing'),scoreEl=$('gradeScore');
+  const t0=performance.now();
+  (function anim(){
+    const p=clamp((performance.now()-t0)/900,0,1),e=1-Math.pow(1-p,3);
+    const val=Math.round(m.score*e);
+    scoreEl.innerHTML=`${val}<small>/100</small>`;
+    ring.style.background=`conic-gradient(${m.gradeCol} ${val}%, #1a2230 ${val}%)`;
+    if(p<1&&sim.mode==='inspect')requestAnimationFrame(anim);
+  })();
+}
+function exportReport(){
+  const m=computeMetrics();
+  const strip=segs.map(s=>{const c=classOf(s);return c==='good'?'G':c==='none'?'.':c==='warn'?(s.quality==='cold'?'C':'U'):s.burned?'B':'P';}).join('');
+  const lines=[
+'============================================================',
+'  ARC//LAB — WELD PROCEDURE & NDT CERTIFICATION REPORT',
+'============================================================',
+`  Date        : ${new Date().toISOString()}`,
+`  Coupon      : 2x S355 plate 300x115x10 mm, 60° V-groove, butt (PA)`,
+`  Process     : ${S.process}  |  ${S.amps} A  |  Ø${diaMM().toFixed(1)} mm  |  arc ${S.arcLen.toFixed(1)} mm`+(S.process==='MIG'?`  |  wire ${S.wireFeed.toFixed(1)} m/min`:''),
+`  Arc time    : ${sim.arcTime.toFixed(1)} s   Electrodes used: ${sim.rodsUsed}`,
+'------------------------------------------------------------',
+'  NDT VISUAL MAP (G=good C=cold U=undercut P=porosity B=burn .=missing)',
+'  |'+strip+'|',
+'------------------------------------------------------------',
+`  Coverage            : ${(m.coverage*100).toFixed(1)} %  (${Math.round(m.coverage*300)} / 300 mm)`,
+`  Fusion quality      : ${(m.fusion*100).toFixed(1)} %`,
+`  Defect-free ratio   : ${((1-m.defectPenalty)*100).toFixed(1)} %`,
+`  Travel consistency  : ${(m.consistency*100).toFixed(1)} %   (avg ${m.avgSpeed.toFixed(1)} mm/s)`,
+`  Heat control        : ${(m.heatScore*100).toFixed(1)} %   (overheat ${sim.overheatTime.toFixed(1)} s)`,
+`  Cleanliness         : ${(m.cleanliness*100).toFixed(1)} %   (${sim.strikes} stray strikes)`,
+'',
+`  DEFECTS: cold-lap ${m.counts.cold} | undercut ${m.counts.under} | porosity ${m.counts.porous} | burn-through ${m.counts.burn} | missing ${m.counts.none}`,
+'------------------------------------------------------------',
+`  FINAL SCORE : ${m.score} / 100`,
+`  GRADE       : ${m.grade}`,
+`  VERDICT     : ${m.gradeDesc}`,
+'============================================================',
+'  Generated by ARC//LAB real-time welding physics simulator.'
+];
+  const blob=new Blob([lines.join('\n')],{type:'text/plain'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download=`arclab-ndt-report-${Date.now()}.txt`;
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+  toast('NDT report exported','good');log('Report exported (.txt)','good');Sound.tick();
+}
+
+/* ================================================================
+   14. RESET / RANDOMIZE / SNAPSHOT / ELECTRODE
+   ================================================================ */
+function newCoupon(){
+  sim.pressed=false;if(sim.mode==='stuck')Sound.stick(false);
+  if(sim.mode==='inspect')exitInspect();
+  sim.mode='ready';sim.rodLen=ROD_FULL;sim.rodsUsed=1;
+  sim.arcTime=0;sim.overheatTime=0;sim.strikes=0;sim.deposits=0;
+  sim.speeds.length=0;sim.distAcc=0;sim.stickT=0;sim.speed=0;
+  initSegs();plateBurn.fill(0);
+  setPlateMatrices();setRootMatrices();
+  bead.count=0;hotBeads.length=0;beadHeat.array.fill(0);beadHeat.needsUpdate=true;
+  marks.count=0;
+  for(const h of holes){holeGroup.remove(h.mesh);h.mesh.material.dispose();}
+  holes.length=0;
+  while(holeGroup.children.length)holeGroup.remove(holeGroup.children[0]);
+  for(const s of sparkP)s.on=false;for(const s of smokeP)s.on=false;
+  heatData.fill(0);tintData.fill(0);heatTex.needsUpdate=tintTex.needsUpdate=true;
+  setStateChip();shadowDirty=true;
+  toast('New coupon loaded — fresh V-groove, zero defects','good');
+  log('Coupon replaced','info');Sound.tick();
+}
+function newElectrode(){
+  if(S.process!=='MMA')return;
+  sim.rodLen=ROD_FULL;sim.rodsUsed++;
+  if(sim.mode==='stub'){sim.mode='ready';setStateChip();}
+  toast(`Fresh Ø${diaMM().toFixed(1)}×350 electrode loaded`,'good',2200);
+  log('Electrode replaced','info');Sound.clank();
+}
+function randomSetup(){
+  S.amps=Math.round(rand(70,205));
+  S.diaIdx=Math.floor(rand(3));
+  S.arcLen=Math.round(rand(1.5,6.5)*10)/10;
+  S.wireFeed=Math.round(rand(4,11)*10)/10;
+  $('ampsRange').value=S.amps;$('arcRange').value=S.arcLen;$('wireRange').value=S.wireFeed;
+  [...$('diaSeg').children].forEach((b,k)=>b.classList.toggle('act',k===S.diaIdx));
+  syncMachine();shadowDirty=true;
+  toast('Random machine setup — find the sweet spot, welder','warn');
+  log(`Setup shuffled: ${S.amps}A Ø${diaMM().toFixed(1)}`,'warn');Sound.tick();
+}
+function snapshot(){
+  composer.render();
+  const a=document.createElement('a');
+  a.href=renderer.domElement.toDataURL('image/png');
+  a.download=`arclab-snapshot-${Date.now()}.png`;a.click();
+  toast('Snapshot saved','good');Sound.tick();
+}
+
+/* ================================================================
+   15. CAMERA TWEENS
+   ================================================================ */
+const tweens=[];
+function tweenCam(pos,tgt,dur){
+  tweens.length=0;
+  const p0=camera.position.clone(),t0=controls.target.clone();
+  controls.enabled=false;
+  tweens.push({t:0,dur:dur/1000,fn(p){
+    const e=1-Math.pow(1-p,3);
+    camera.position.lerpVectors(p0,pos,e);
+    controls.target.lerpVectors(t0,tgt,e);
+  },done(){controls.enabled=true;}});
+}
+function runTweens(dt){
+  for(let i=tweens.length-1;i>=0;i--){
+    const tw=tweens[i];tw.t+=dt;
+    const p=clamp(tw.t/tw.dur,0,1);tw.fn(p);
+    if(p>=1){tw.done&&tw.done();tweens.splice(i,1);}
+  }
+}
+
+/* ================================================================
+   16. UI WIRING
+   ================================================================ */
+$('procSeg').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const p=b.dataset.proc;if(p===S.process)return;
+  sim.pressed=false;endArc(false);
+  S.process=p;
+  [...$('procSeg').children].forEach(x=>x.classList.toggle('act',x.dataset.proc===p));
+  mmaGroup.visible=p==='MMA';migGroup.visible=p==='MIG';
+  $('wireRow').style.display=p==='MIG'?'block':'none';
+  $('rodRow').style.display=p==='MMA'?'block':'none';
+  $('hudLenRow').style.display=p==='MMA'?'block':'none';
+  $('diaLabel').textContent=p==='MMA'?'ELECTRODE DIAMETER':'WIRE DIAMETER';
+  $('arcLabel').textContent=p==='MMA'?'ARC LENGTH':'ARC LENGTH / STICK-OUT';
+  DIA[p].forEach((d,k)=>$('diaL'+k).textContent=d.toFixed(1));
+  updateCable(true);syncMachine();Sound.tick();
+  toast(p==='MIG'?'MIG/MAG torch — continuous wire, trigger-hold to weld':'MMA stinger — mind the burn-down and sticking','info');
+  log(`Process → ${p}`,'info');
+});
+$('diaSeg').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  S.diaIdx=+b.dataset.i;
+  [...$('diaSeg').children].forEach((x,k)=>x.classList.toggle('act',k===S.diaIdx));
+  syncMachine();Sound.tick();
+});
+$('ampsRange').addEventListener('input',e=>{S.amps=+e.target.value;syncMachine();});
+$('arcRange').addEventListener('input',e=>{S.arcLen=+e.target.value;syncMachine();});
+$('wireRange').addEventListener('input',e=>{S.wireFeed=+e.target.value;syncMachine();});
+$('shadeSel').addEventListener('change',e=>{S.shade=+e.target.value;Sound.tick();});
+$('glareRange').addEventListener('input',e=>{S.glare=+e.target.value;$('glareVal').textContent=S.glare.toFixed(2);});
+$('sparkRange').addEventListener('input',e=>{S.sparkMul=+e.target.value;$('sparkVal').textContent=Math.round(S.sparkMul*100)+'%';});
+$('volRange').addEventListener('input',e=>{S.vol=+e.target.value;$('volVal').textContent=Math.round(S.vol*100)+'%';Sound.setVol();});
+$('smokeTgl').addEventListener('change',e=>{S.smoke=e.target.checked;Sound.tick();});
+$('guideTgl').addEventListener('change',e=>{S.guide=e.target.checked;Sound.tick();});
+$('qualitySel').addEventListener('change',e=>{
+  S.quality=e.target.value;
+  renderer.setPixelRatio(PR());composer.setPixelRatio(PR());
+  renderer.setSize(innerWidth,innerHeight);composer.setSize(innerWidth,innerHeight);
+  const sz=S.quality==='high'?2048:1024;
+  keyLight.shadow.mapSize.set(sz,sz);
+  if(keyLight.shadow.map){keyLight.shadow.map.dispose();keyLight.shadow.map=null;}
+  shadowDirty=true;Sound.tick();
+  toast(S.quality==='high'?'High quality rendering':'Performance mode','info',1800);
+});
+$('newRodBtn').addEventListener('click',newElectrode);
+$('inspectBtn').addEventListener('click',()=>{Sound.tick();enterInspect();});
+$('returnBtn').addEventListener('click',()=>{Sound.tick();exitInspect();});
+$('resetBtn').addEventListener('click',newCoupon);
+$('randomBtn').addEventListener('click',randomSetup);
+$('exportBtn').addEventListener('click',exportReport);
+$('exportBtn2').addEventListener('click',exportReport);
+$('snapBtn').addEventListener('click',snapshot);
+$('legend').addEventListener('click',e=>{
+  const chip=e.target.closest('.chip');if(!chip)return;
+  const cls=chip.dataset.cls;
+  const i=segs.findIndex(s=>classOf(s)===cls);
+  if(i>=0)focusSeg(i);else toast('No segments in this class','info',1600);
+});
+function setMuted(m){
+  S.muted=m;Sound.setVol();
+  const b=$('soundBtn');
+  b.classList.toggle('snd-on',!m);b.classList.toggle('snd-off',m);
+  b.setAttribute('aria-pressed',String(!m));
+  $('sndLabel').textContent=m?'MUTED':'SOUND';
+}
+$('soundBtn').addEventListener('click',()=>{Sound.unlock();Sound.resume();setMuted(!S.muted);if(!S.muted)Sound.tick();});
+$('helpBtn').addEventListener('click',()=>{$('helpOverlay').classList.remove('hide');Sound.tick();});
+$('helpStart').addEventListener('click',()=>{
+  $('helpOverlay').classList.add('hide');Sound.unlock();Sound.tick();
+  toast('Hold LEFT MOUSE on the seam and drag steadily →','info',4200);
+});
+$('helpOverlay').addEventListener('click',e=>{if(e.target===$('helpOverlay'))$('helpOverlay').classList.add('hide');});
+addEventListener('keydown',e=>{
+  if(e.repeat)return;
+  const k=e.key.toLowerCase();
+  if(k==='e')newElectrode();
+  else if(k==='i'){sim.mode==='inspect'?exitInspect():enterInspect();}
+  else if(k==='m')setMuted(!S.muted);
+  else if(k==='h')$('helpOverlay').classList.toggle('hide');
+  else if(k==='r')tweenCam(CAM_HOME.pos.clone(),CAM_HOME.tgt.clone(),800);
+  else if(k==='escape'){
+    if(!$('helpOverlay').classList.contains('hide'))$('helpOverlay').classList.add('hide');
+    else if(sim.mode==='inspect')exitInspect();
+  }
+  sim.idleT=0;
+});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){sim.pressed=false;endArc(false);Sound.update(0,false,false);Sound.stick(false);}
+});
+canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();fatal('GPU context lost. Please reload the simulator.');});
+
+/* ================================================================
+   17. HUD
+   ================================================================ */
+const stripCtx=$('heatStrip').getContext('2d');
+{ const dpr=Math.min(devicePixelRatio,2),c=$('heatStrip');
+  c.width=272*dpr;c.height=34*dpr;stripCtx.scale(dpr,dpr); }
+let hudT=0,fps=60;
+function updateHUD(dt){
+  hudT-=dt;if(hudT>0)return;hudT=.1;
+  const i=segAt(sim.pos.x),T=segs[i].T,vi=vIdeal();
+  const sp=$('hudSpeed');
+  sp.innerHTML=`${sim.speed.toFixed(1)}<small> mm/s</small>`;
+  sp.className='mval '+(sim.speed>vi*1.75?'speed-fast':sim.speed<vi*.55?'speed-slow':'speed-good');
+  $('hudSpeedBar').style.width=clamp(sim.speed/20*100,0,100)+'%';
+  const temp=$('hudTemp');
+  temp.innerHTML=`${Math.round(T)}<small> °C</small>`;
+  temp.style.color=T>1900?'#ff7a1c':T>1200?'#ffc23d':'';
+  $('hudTempBar').style.width=clamp(T/2600*100,0,100)+'%';
+  $('hudLen').innerHTML=`${Math.round(sim.rodLen)}<small> mm</small>`;
+  $('hudLenBar').style.width=(sim.rodLen/ROD_FULL*100)+'%';
+  $('hudLenBar').style.background=sim.rodLen<=ROD_STUB+20?'linear-gradient(90deg,#b06e10,#ffb020)':'';
+  const cov=segs.filter(s=>s.welded).length/SEG;
+  $('hudCov').innerHTML=`${Math.round(cov*100)}<small> %</small>`;
+  $('hudCovBar').style.width=(cov*100)+'%';
+  const t=Math.floor(sim.arcTime);
+  $('hudTime').textContent=`ARC ${String(Math.floor(t/60)).padStart(2,'0')}:${String(t%60).padStart(2,'0')}`;
+  $('hudPos').textContent=`${Math.round((sim.pos.x+L/2)*1000)}mm · Z${(sim.pos.z*1000).toFixed(1)}`;
+  $('hudRods').textContent=sim.rodsUsed;
+  $('hudStrikes').textContent=sim.strikes;
+  $('hudFps').textContent=Math.round(fps);
+  // thermal strip
+  const g=stripCtx,W=272,H=34;
+  g.clearRect(0,0,W,H);
+  const cw=W/SEG;
+  for(let j=0;j<SEG;j++){
+    const s=segs[j],c=bbJS(s.T);
+    g.fillStyle=s.T>60?`rgb(${c[0]|0},${c[1]|0},${c[2]|0})`:'#141a24';
+    g.fillRect(j*cw,3,cw+.5,18);
+    const cls=s.welded||s.burned?classOf(s):null;
+    if(cls){g.fillStyle=cls==='good'?'#35e07a':cls==='warn'?'#ffc233':'#ff4040';
+      g.fillRect(j*cw,24,cw+.5,4);}
+    if(s.burned){g.fillStyle='#ff4040';g.fillRect(j*cw,3,cw+.5,18);}
+  }
+  const tx=(sim.pos.x+L/2)/L*W;
+  g.fillStyle='#5fd4ff';
+  g.beginPath();g.moveTo(tx-4,0);g.lineTo(tx+4,0);g.lineTo(tx,5);g.closePath();g.fill();
+  g.fillStyle='#5d6b82';g.font='7px monospace';
+  g.fillText('0',2,33);g.fillText('150',W/2-8,33);g.fillText('300',W-20,33);
+}
+
+/* ================================================================
+   18. MAIN LOOP / RESIZE / BOOT
+   ================================================================ */
+const clock=new THREE.Clock();
+function resize(){
+  camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+  composer.setSize(innerWidth,innerHeight);
+  smokeMat.uniforms.uScale.value=innerHeight*.5/Math.tan(camera.fov*.5*Math.PI/180)*PR();
+}
+addEventListener('resize',resize);resize();
+
+function loop(){
+  requestAnimationFrame(loop);
+  const dt=Math.min(clock.getDelta(),.05);
+  fps=lerp(fps,1/Math.max(dt,1e-4),.05);
+  sim.idleT+=dt;
+  controls.autoRotate=!REDUCED&&sim.idleT>14&&sim.mode==='ready'&&!sim.pressed&&$('helpOverlay').classList.contains('hide');
+  physics(dt);
+  visuals(dt);
+  runTweens(dt);
+  // inspection pin bob
+  if(sim.mode==='inspect'&&pins.count){
+    const t=clock.elapsedTime;
+    for(let k=0;k<pinSegs.length;k++){
+      const i=pinSegs[k];
+      M4.compose(V3.set(-L/2+(i+.5)*SEGLEN,PLATE_TOP+.022+Math.sin(t*3+k)*.002,0),
+        Q.setFromEuler(new THREE.Euler(Math.PI,0,0)),SC.set(1,1,1));
+      pins.setMatrixAt(k,M4);
+      pins.setColorAt(k,CLS_COL[classOf(segs[i])]);
+    }
+    pins.instanceMatrix.needsUpdate=true;
+    if(pins.instanceColor)pins.instanceColor.needsUpdate=true;
+  }
+  updateHUD(dt);
+  controls.update();
+  if(shadowDirty){renderer.shadowMap.needsUpdate=true;shadowDirty=false;}
+  composer.render();
+}
+
+// boot
+syncMachine();setStateChip();updateCable(true);
+log('Power source online · coupon clamped','good');
+if(!REDUCED)tweenCam(CAM_HOME.pos.clone(),CAM_HOME.tgt.clone(),1600);
+else{camera.position.copy(CAM_HOME.pos);controls.target.copy(CAM_HOME.tgt);}
+$('loadStatus').textContent='COMPILING SHADERS…';
+composer.render(); // warm-up compile
+window.__arclabReady=true;
+requestAnimationFrame(()=>{
+  $('loadOverlay').classList.add('done');
+  setTimeout(()=>$('loadOverlay').remove(),700);
+});
+loop();
+</script>
+</body>
+</html>
